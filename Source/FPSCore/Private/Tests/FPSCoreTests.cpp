@@ -1,0 +1,304 @@
+#include "Misc/AutomationTest.h"
+#include "Command/FPSTeamRoster.h"
+#include "Command/FPSCommandAbilityDef.h"
+#include "Command/FPSCommandCooldowns.h"
+#include "Command/FPSCommandEffect.h"
+#include "Fitting/FPSFittingTypes.h"
+#include "Fitting/FPSWeaponDef.h"
+#include "Combat/FPSVitals.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FFPSCommandStructureTest, "FPS.Command.Structure",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FFPSCommandStructureTest::RunTest(const FString& Parameters)
+{
+	const FFPSCommandStructure S16 = FFPSCommandStructure::ForTeamSize(16);
+	TestEqual(TEXT("16: platoons"), S16.PlatoonsPerCompany, 1);
+	TestEqual(TEXT("16: squads per platoon"), S16.SquadsPerPlatoon, 2);
+	TestEqual(TEXT("16: capacity"), S16.GetTeamCapacity(), 16);
+	TestEqual(TEXT("16: highest tier"), S16.GetHighestTier(), EFPSCommandTier::Platoon);
+
+	const FFPSCommandStructure S32 = FFPSCommandStructure::ForTeamSize(32);
+	TestEqual(TEXT("32: platoons"), S32.PlatoonsPerCompany, 2);
+	TestEqual(TEXT("32: squads per platoon"), S32.SquadsPerPlatoon, 2);
+	TestEqual(TEXT("32: capacity"), S32.GetTeamCapacity(), 32);
+	TestEqual(TEXT("32: highest tier"), S32.GetHighestTier(), EFPSCommandTier::Company);
+
+	const FFPSCommandStructure S64 = FFPSCommandStructure::ForTeamSize(64);
+	TestEqual(TEXT("64: platoons"), S64.PlatoonsPerCompany, 2);
+	TestEqual(TEXT("64: squads per platoon"), S64.SquadsPerPlatoon, 4);
+	TestEqual(TEXT("64: capacity"), S64.GetTeamCapacity(), 64);
+	TestEqual(TEXT("64: highest tier"), S64.GetHighestTier(), EFPSCommandTier::Company);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FFPSTeamRosterTest, "FPS.Command.Roster",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FFPSTeamRosterTest::RunTest(const FString& Parameters)
+{
+	// 32 players: 2 platoons x 2 squads x 8. Player ids 100..131.
+	FFPSTeamRoster Roster;
+	Roster.Init(FFPSCommandStructure::ForTeamSize(32));
+
+	int32 Squad = INDEX_NONE;
+	for (int32 Id = 100; Id < 132; ++Id)
+	{
+		TestTrue(TEXT("add"), Roster.AddPlayer(Id, Squad));
+	}
+	TestEqual(TEXT("last player lands in last squad"), Squad, 3);
+	TestTrue(TEXT("full"), Roster.IsFull());
+	TestFalse(TEXT("add to full team fails"), Roster.AddPlayer(999, Squad));
+	TestFalse(TEXT("duplicate add fails"), Roster.AddPlayer(100, Squad));
+
+	// First member leads each squad.
+	TestTrue(TEXT("first member is squad leader"), Roster.HasAuthorityAt(100, EFPSCommandTier::Squad));
+	TestFalse(TEXT("ordinary member has no authority"), Roster.HasAuthorityAt(101, EFPSCommandTier::Squad));
+	TestFalse(TEXT("squad leader has no platoon authority"), Roster.HasAuthorityAt(100, EFPSCommandTier::Platoon));
+
+	// Platoon leader must belong to the platoon. 116 is in squad 2 = platoon 1.
+	TestFalse(TEXT("platoon leader from another platoon rejected"), Roster.SetPlatoonLeader(0, 116));
+	TestTrue(TEXT("platoon leader appointed"), Roster.SetPlatoonLeader(1, 116));
+	TestTrue(TEXT("platoon authority"), Roster.HasAuthorityAt(116, EFPSCommandTier::Platoon));
+	TestFalse(TEXT("platoon leader does not inherit company when a company post exists"),
+		Roster.HasAuthorityAt(116, EFPSCommandTier::Company));
+
+	TestTrue(TEXT("company leader appointed"), Roster.SetCompanyLeader(101));
+	TestTrue(TEXT("company authority"), Roster.HasAuthorityAt(101, EFPSCommandTier::Company));
+
+	// Leaving the platoon vacates the platoon post; an empty slot is needed first.
+	TestFalse(TEXT("move into full squad fails"), Roster.MovePlayer(116, 0));
+	TestTrue(TEXT("remove"), Roster.RemovePlayer(107));
+	TestTrue(TEXT("move across platoons"), Roster.MovePlayer(116, 0));
+	TestFalse(TEXT("platoon post vacated on leaving platoon"), Roster.HasAuthorityAt(116, EFPSCommandTier::Platoon));
+	TestTrue(TEXT("old squad promoted its next member"), Roster.HasAuthorityAt(117, EFPSCommandTier::Squad));
+
+	// Removing a leader vacates every post they held.
+	TestTrue(TEXT("remove company leader"), Roster.RemovePlayer(101));
+	TestEqual(TEXT("company post vacated"), Roster.CompanyLeaderId, static_cast<int32>(INDEX_NONE));
+
+	// 16 players: no company post, so the platoon leader wields company abilities.
+	FFPSTeamRoster Small;
+	Small.Init(FFPSCommandStructure::ForTeamSize(16));
+	for (int32 Id = 0; Id < 16; ++Id)
+	{
+		Small.AddPlayer(Id, Squad);
+	}
+	TestTrue(TEXT("16: platoon leader appointed"), Small.SetPlatoonLeader(0, 3));
+	TestTrue(TEXT("16: platoon leader inherits company"), Small.HasAuthorityAt(3, EFPSCommandTier::Company));
+	TestFalse(TEXT("16: squad leader does not inherit company"), Small.HasAuthorityAt(8, EFPSCommandTier::Company));
+
+	// Vacant posts fill themselves from the leaders below; explicit appointments stay.
+	FFPSTeamRoster Auto;
+	Auto.Init(FFPSCommandStructure::ForTeamSize(32));
+	TestFalse(TEXT("nothing to fill on an empty team"), Auto.FillVacantPosts());
+	Auto.AddPlayer(1, Squad);
+	TestTrue(TEXT("first player fills the posts"), Auto.FillVacantPosts());
+	TestTrue(TEXT("first player leads platoon 0"), Auto.HoldsPost(1, EFPSCommandTier::Platoon));
+	TestTrue(TEXT("first player leads the company"), Auto.HoldsPost(1, EFPSCommandTier::Company));
+	for (int32 Id = 2; Id <= 17; ++Id)
+	{
+		Auto.AddPlayer(Id, Squad);
+	}
+	TestEqual(TEXT("seventeenth player starts squad 2"), Squad, 2);
+	TestTrue(TEXT("platoon 1 gets a leader"), Auto.FillVacantPosts());
+	TestEqual(TEXT("platoon 1 led by its first squad leader"), Auto.PlatoonLeaderIds[1], 17);
+	TestEqual(TEXT("company leader unchanged"), Auto.CompanyLeaderId, 1);
+	TestTrue(TEXT("appoint someone else"), Auto.SetPlatoonLeader(0, 5));
+	TestFalse(TEXT("appointment is left alone"), Auto.FillVacantPosts());
+	Auto.RemovePlayer(1);
+	TestTrue(TEXT("company post refills when its holder leaves"), Auto.FillVacantPosts());
+	TestEqual(TEXT("company passes to the first platoon leader"), Auto.CompanyLeaderId, 5);
+
+	Small.Structure.bTopLeaderInheritsHigherTiers = false;
+	TestFalse(TEXT("16: inheritance can be switched off"), Small.HasAuthorityAt(3, EFPSCommandTier::Company));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FFPSFittingTest, "FPS.Fitting.Validate",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FFPSFittingTest::RunTest(const FString& Parameters)
+{
+	UFPSFrameDef* Frame = NewObject<UFPSFrameDef>();
+	Frame->ProcessorCapacity = 100;
+	Frame->PowerCapacity = 50;
+	Frame->Price = 1000;
+	Frame->Slots.Add(EFPSSlotType::Primary, 1);
+	Frame->Slots.Add(EFPSSlotType::High, 2);
+
+	auto MakeModule = [](EFPSSlotType Slot, int32 Processor, int32 Power, int32 Price, int32 Tier = 1)
+	{
+		UFPSModuleDef* Module = NewObject<UFPSModuleDef>();
+		Module->SlotType = Slot;
+		Module->ProcessorCost = Processor;
+		Module->PowerCost = Power;
+		Module->Price = Price;
+		Module->Tier = Tier;
+		return Module;
+	};
+
+	UFPSModuleDef* Rifle = MakeModule(EFPSSlotType::Primary, 40, 10, 500);
+	UFPSModuleDef* Booster = MakeModule(EFPSSlotType::High, 30, 20, 250);
+	UFPSModuleDef* HungryBooster = MakeModule(EFPSSlotType::High, 30, 35, 250);
+	UFPSModuleDef* EliteRifle = MakeModule(EFPSSlotType::Primary, 40, 10, 5000, 3);
+	UFPSModuleDef* Plate = MakeModule(EFPSSlotType::Low, 5, 5, 100);
+
+	FFPSFitting Fitting;
+	TestEqual(TEXT("no frame"), UFPSFittingLibrary::ValidateFitting(Fitting), EFPSFittingError::NoFrame);
+
+	Fitting.Frame = Frame;
+	Fitting.Modules = { Rifle, Booster, Booster };
+	TestEqual(TEXT("valid at exactly both budgets"), UFPSFittingLibrary::ValidateFitting(Fitting), EFPSFittingError::None);
+	TestEqual(TEXT("price"), UFPSFittingLibrary::GetFittingPrice(Fitting), 2000);
+
+	Fitting.Modules = { Rifle, Rifle };
+	TestEqual(TEXT("too many in slot"), UFPSFittingLibrary::ValidateFitting(Fitting), EFPSFittingError::TooManyInSlot);
+
+	Fitting.Modules = { Plate };
+	TestEqual(TEXT("frame has no such slot"), UFPSFittingLibrary::ValidateFitting(Fitting), EFPSFittingError::TooManyInSlot);
+
+	Fitting.Modules = { Rifle, Booster, HungryBooster };
+	TestEqual(TEXT("power exceeded"), UFPSFittingLibrary::ValidateFitting(Fitting), EFPSFittingError::PowerExceeded);
+
+	Frame->ProcessorCapacity = 99;
+	Fitting.Modules = { Rifle, Booster, Booster };
+	TestEqual(TEXT("processor exceeded"), UFPSFittingLibrary::ValidateFitting(Fitting), EFPSFittingError::ProcessorExceeded);
+	Frame->ProcessorCapacity = 100;
+
+	Fitting.Modules = { EliteRifle };
+	TestEqual(TEXT("no cap allows any tier"), UFPSFittingLibrary::ValidateFitting(Fitting), EFPSFittingError::None);
+	TestEqual(TEXT("tier cap"), UFPSFittingLibrary::ValidateFitting(Fitting, 2), EFPSFittingError::TierCapExceeded);
+
+	Fitting.Modules = { nullptr };
+	TestEqual(TEXT("empty module"), UFPSFittingLibrary::ValidateFitting(Fitting), EFPSFittingError::EmptyModule);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FFPSVitalsTest, "FPS.Combat.Vitals",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FFPSVitalsTest::RunTest(const FString& Parameters)
+{
+	FFPSVitals Vitals;
+	Vitals.Reset(100.f, 150.f);
+	TestEqual(TEXT("starts with full shield"), Vitals.Shield, 100.f);
+	TestEqual(TEXT("starts with full armour"), Vitals.Armor, 150.f);
+
+	TestEqual(TEXT("shield absorbs first"), Vitals.ApplyDamage(60.f), 60.f);
+	TestEqual(TEXT("shield reduced"), Vitals.Shield, 40.f);
+	TestEqual(TEXT("armour untouched"), Vitals.Armor, 150.f);
+
+	TestEqual(TEXT("overflow reaches armour"), Vitals.ApplyDamage(70.f), 70.f);
+	TestEqual(TEXT("shield empty"), Vitals.Shield, 0.f);
+	TestEqual(TEXT("armour reduced by overflow"), Vitals.Armor, 120.f);
+
+	TestEqual(TEXT("recharge restores shield"), Vitals.RechargeShield(30.f), 30.f);
+	TestEqual(TEXT("recharge is capped at max"), Vitals.RechargeShield(500.f), 70.f);
+	TestTrue(TEXT("shield full"), Vitals.IsShieldFull());
+	TestEqual(TEXT("recharge never touches armour"), Vitals.Armor, 120.f);
+
+	TestEqual(TEXT("negative damage ignored"), Vitals.ApplyDamage(-10.f), 0.f);
+	TestEqual(TEXT("overkill reports only damage taken"), Vitals.ApplyDamage(1000.f), 220.f);
+	TestTrue(TEXT("dead"), Vitals.IsDead());
+	TestEqual(TEXT("no damage once dead"), Vitals.ApplyDamage(10.f), 0.f);
+	TestEqual(TEXT("no recharge once dead"), Vitals.RechargeShield(10.f), 0.f);
+	TestEqual(TEXT("no armour restore once dead"), Vitals.RestoreArmor(10.f), 0.f);
+
+	Vitals.Reset(100.f, 150.f);
+	Vitals.ApplyDamage(160.f);
+	TestEqual(TEXT("armour restore is capped at max"), Vitals.RestoreArmor(500.f), 60.f);
+	TestEqual(TEXT("armour restore leaves the shield alone"), Vitals.Shield, 0.f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FFPSLoadoutTest, "FPS.Fitting.Loadout",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FFPSLoadoutTest::RunTest(const FString& Parameters)
+{
+	// The starter fitting must itself be legal, at the lowest tier cap.
+	const FFPSFitting Starter = UFPSFittingLibrary::GetStarterFitting();
+	TestEqual(TEXT("starter fitting is valid at tier 1"), UFPSFittingLibrary::ValidateFitting(Starter, 1), EFPSFittingError::None);
+	TestEqual(TEXT("starter fitting is free"), UFPSFittingLibrary::GetFittingPrice(Starter), 0);
+	TestNotNull(TEXT("starter fitting has a primary weapon"), UFPSFittingLibrary::GetPrimaryWeapon(Starter));
+
+	// Stats: frame base plus module bonuses.
+	UFPSFrameDef* Frame = NewObject<UFPSFrameDef>();
+	Frame->BaseShield = 80.f;
+	Frame->BaseArmor = 120.f;
+	UFPSModuleDef* Extender = NewObject<UFPSModuleDef>();
+	Extender->ShieldBonus = 40.f;
+	UFPSModuleDef* Plate = NewObject<UFPSModuleDef>();
+	Plate->ArmorBonus = 60.f;
+
+	FFPSLoadout Loadout;
+	TestFalse(TEXT("empty loadout has no copies"), Loadout.HasCopies());
+	Loadout.Fitting.Frame = Frame;
+	Loadout.Fitting.Modules = { Extender, Plate };
+	Loadout.Copies = 2;
+
+	const FFPSFittingStats Stats = UFPSFittingLibrary::GetFittingStats(Loadout.Fitting);
+	TestEqual(TEXT("shield = base + bonus"), Stats.MaxShield, 120.f);
+	TestEqual(TEXT("armour = base + bonus"), Stats.MaxArmor, 180.f);
+	TestNull(TEXT("no primary weapon fitted"), UFPSFittingLibrary::GetPrimaryWeapon(Loadout.Fitting));
+
+	// Each death consumes a copy; at zero the fitting is gone.
+	TestTrue(TEXT("has copies"), Loadout.HasCopies());
+	TestEqual(TEXT("first death"), Loadout.ConsumeCopy(), 1);
+	TestTrue(TEXT("one copy left"), Loadout.HasCopies());
+	TestEqual(TEXT("second death"), Loadout.ConsumeCopy(), 0);
+	TestFalse(TEXT("out of copies"), Loadout.HasCopies());
+	TestEqual(TEXT("never goes negative"), Loadout.ConsumeCopy(), 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FFPSCommandCooldownsTest, "FPS.Command.Cooldowns",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FFPSCommandCooldownsTest::RunTest(const FString& Parameters)
+{
+	const UFPSCommandAbilityDef* Strike = NewObject<UFPSCommandAbilityDef>();
+	const UFPSCommandAbilityDef* Sweep = NewObject<UFPSCommandAbilityDef>();
+
+	FFPSCommandCooldowns Cooldowns;
+	TestEqual(TEXT("unused ability is ready"), Cooldowns.GetRemaining(Strike, 1, 100.0), 0.0);
+
+	Cooldowns.Start(Strike, 1, 100.0, 60.0);
+	TestEqual(TEXT("full cooldown at start"), Cooldowns.GetRemaining(Strike, 1, 100.0), 60.0);
+	TestEqual(TEXT("counts down"), Cooldowns.GetRemaining(Strike, 1, 130.0), 30.0);
+	TestEqual(TEXT("ready when elapsed"), Cooldowns.GetRemaining(Strike, 1, 160.0), 0.0);
+	TestEqual(TEXT("never negative"), Cooldowns.GetRemaining(Strike, 1, 500.0), 0.0);
+
+	TestEqual(TEXT("another leader is unaffected"), Cooldowns.GetRemaining(Strike, 2, 100.0), 0.0);
+	TestEqual(TEXT("another ability is unaffected"), Cooldowns.GetRemaining(Sweep, 1, 100.0), 0.0);
+
+	// Restarting replaces the entry; expired entries are dropped.
+	Cooldowns.Start(Strike, 2, 110.0, 60.0);
+	Cooldowns.Start(Strike, 1, 165.0, 60.0);
+	TestEqual(TEXT("restart replaces, live entry kept"), Cooldowns.Entries.Num(), 2);
+	TestEqual(TEXT("restarted cooldown"), Cooldowns.GetRemaining(Strike, 1, 165.0), 60.0);
+	Cooldowns.Start(Sweep, 1, 400.0, 30.0);
+	TestEqual(TEXT("expired entries pruned"), Cooldowns.Entries.Num(), 1);
+
+	Cooldowns.Start(Sweep, 1, 400.0, 0.0);
+	TestEqual(TEXT("zero cooldown stores nothing"), Cooldowns.Entries.Num(), 0);
+
+	// The built-in roster: every ability has an effect and exactly one structure of its own.
+	const TArray<TObjectPtr<UFPSCommandAbilityDef>>& BuiltIn = UFPSBuiltInAbilities::Get();
+	TestEqual(TEXT("built-in ability count"), BuiltIn.Num(), 8);
+	TSet<FGameplayTag> Structures;
+	for (const UFPSCommandAbilityDef* Ability : BuiltIn)
+	{
+		TestNotNull(TEXT("ability has an effect"), Ability->EffectClass.Get());
+		TestTrue(TEXT("ability needs a structure"), Ability->RequiredInfrastructure.IsValid());
+		TestTrue(TEXT("ability has a tier"), Ability->RequiredTier != EFPSCommandTier::None);
+		Structures.Add(Ability->RequiredInfrastructure);
+	}
+	TestEqual(TEXT("one structure per ability"), Structures.Num(), BuiltIn.Num());
+	return true;
+}
+
+#endif // WITH_DEV_AUTOMATION_TESTS

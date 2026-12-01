@@ -1,0 +1,262 @@
+#include "Player/FPSPlayerController.h"
+#include "Player/FPSCharacter.h"
+#include "Command/FPSCommandAbilityDef.h"
+#include "Game/FPSGameState.h"
+#include "Game/FPSPlayerState.h"
+#include "Game/FPSTeamState.h"
+#include "Engine/World.h"
+#include "EnhancedInputComponent.h"
+#include "EnhancedInputSubsystems.h"
+#include "Engine/LocalPlayer.h"
+#include "InputAction.h"
+#include "InputActionValue.h"
+#include "InputMappingContext.h"
+#include "InputModifiers.h"
+
+void AFPSPlayerController::BuildInput()
+{
+	if (MappingContext)
+	{
+		return;
+	}
+
+	auto MakeAction = [this](const TCHAR* Name, EInputActionValueType Type)
+	{
+		UInputAction* Action = NewObject<UInputAction>(this, Name);
+		Action->ValueType = Type;
+		return Action;
+	};
+	MoveAction = MakeAction(TEXT("IA_Move"), EInputActionValueType::Axis2D);
+	LookAction = MakeAction(TEXT("IA_Look"), EInputActionValueType::Axis2D);
+	JumpAction = MakeAction(TEXT("IA_Jump"), EInputActionValueType::Boolean);
+	FireAction = MakeAction(TEXT("IA_Fire"), EInputActionValueType::Boolean);
+	ReloadAction = MakeAction(TEXT("IA_Reload"), EInputActionValueType::Boolean);
+	CommandAction = MakeAction(TEXT("IA_Command"), EInputActionValueType::Boolean);
+	RepairAction = MakeAction(TEXT("IA_Repair"), EInputActionValueType::Boolean);
+	NextCommandAction = MakeAction(TEXT("IA_NextCommand"), EInputActionValueType::Boolean);
+
+	MappingContext = NewObject<UInputMappingContext>(this, TEXT("IMC_Default"));
+	UInputMappingContext* Context = MappingContext;
+
+	// Move is X = right, Y = forward. A key reports on X, so forward/back swizzle it onto Y.
+	auto MapMove = [this, Context](FKey Key, bool bSwizzle, bool bNegate)
+	{
+		FEnhancedActionKeyMapping& Mapping = Context->MapKey(MoveAction, Key);
+		if (bSwizzle)
+		{
+			Mapping.Modifiers.Add(NewObject<UInputModifierSwizzleAxis>(Context));
+		}
+		if (bNegate)
+		{
+			Mapping.Modifiers.Add(NewObject<UInputModifierNegate>(Context));
+		}
+	};
+	MapMove(EKeys::W, true, false);
+	MapMove(EKeys::S, true, true);
+	MapMove(EKeys::D, false, false);
+	MapMove(EKeys::A, false, true);
+
+	// Mouse up is positive Y, but positive pitch input looks down.
+	UInputModifierNegate* InvertY = NewObject<UInputModifierNegate>(Context);
+	InvertY->bX = false;
+	InvertY->bZ = false;
+	Context->MapKey(LookAction, EKeys::Mouse2D).Modifiers.Add(InvertY);
+
+	Context->MapKey(JumpAction, EKeys::SpaceBar);
+	Context->MapKey(FireAction, EKeys::LeftMouseButton);
+	Context->MapKey(ReloadAction, EKeys::R);
+	Context->MapKey(CommandAction, EKeys::Q);
+	Context->MapKey(RepairAction, EKeys::F);
+	Context->MapKey(NextCommandAction, EKeys::E);
+}
+
+void AFPSPlayerController::AddMappingContext()
+{
+	if (const ULocalPlayer* LocalPlayer = GetLocalPlayer())
+	{
+		if (UEnhancedInputLocalPlayerSubsystem* Subsystem = LocalPlayer->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>())
+		{
+			BuildInput();
+			if (!Subsystem->HasMappingContext(MappingContext))
+			{
+				Subsystem->AddMappingContext(MappingContext, 0);
+			}
+		}
+	}
+}
+
+void AFPSPlayerController::ReceivedPlayer()
+{
+	Super::ReceivedPlayer();
+	AddMappingContext();
+}
+
+void AFPSPlayerController::SetupInputComponent()
+{
+	Super::SetupInputComponent();
+
+	BuildInput();
+	AddMappingContext();
+
+	if (UEnhancedInputComponent* Input = Cast<UEnhancedInputComponent>(InputComponent))
+	{
+		Input->BindAction(MoveAction, ETriggerEvent::Triggered, this, &AFPSPlayerController::Move);
+		Input->BindAction(LookAction, ETriggerEvent::Triggered, this, &AFPSPlayerController::Look);
+		Input->BindAction(JumpAction, ETriggerEvent::Started, this, &AFPSPlayerController::JumpPressed);
+		Input->BindAction(JumpAction, ETriggerEvent::Completed, this, &AFPSPlayerController::JumpReleased);
+		Input->BindAction(FireAction, ETriggerEvent::Started, this, &AFPSPlayerController::FirePressed);
+		Input->BindAction(FireAction, ETriggerEvent::Completed, this, &AFPSPlayerController::FireReleased);
+		Input->BindAction(FireAction, ETriggerEvent::Canceled, this, &AFPSPlayerController::FireReleased);
+		Input->BindAction(ReloadAction, ETriggerEvent::Started, this, &AFPSPlayerController::ReloadPressed);
+		Input->BindAction(CommandAction, ETriggerEvent::Started, this, &AFPSPlayerController::CommandPressed);
+		Input->BindAction(NextCommandAction, ETriggerEvent::Started, this, &AFPSPlayerController::NextCommandPressed);
+		Input->BindAction(RepairAction, ETriggerEvent::Started, this, &AFPSPlayerController::RepairPressed);
+		Input->BindAction(RepairAction, ETriggerEvent::Completed, this, &AFPSPlayerController::RepairReleased);
+		Input->BindAction(RepairAction, ETriggerEvent::Canceled, this, &AFPSPlayerController::RepairReleased);
+	}
+}
+
+void AFPSPlayerController::Move(const FInputActionValue& Value)
+{
+	if (APawn* ControlledPawn = GetPawn())
+	{
+		const FVector2D Axis = Value.Get<FVector2D>();
+		const FRotationMatrix Yaw(FRotator(0., GetControlRotation().Yaw, 0.));
+		ControlledPawn->AddMovementInput(Yaw.GetUnitAxis(EAxis::X), Axis.Y);
+		ControlledPawn->AddMovementInput(Yaw.GetUnitAxis(EAxis::Y), Axis.X);
+	}
+}
+
+void AFPSPlayerController::Look(const FInputActionValue& Value)
+{
+	const FVector2D Axis = Value.Get<FVector2D>();
+	AddYawInput(Axis.X);
+	AddPitchInput(Axis.Y);
+}
+
+void AFPSPlayerController::JumpPressed()
+{
+	if (ACharacter* ControlledCharacter = GetCharacter())
+	{
+		ControlledCharacter->Jump();
+	}
+}
+
+void AFPSPlayerController::JumpReleased()
+{
+	if (ACharacter* ControlledCharacter = GetCharacter())
+	{
+		ControlledCharacter->StopJumping();
+	}
+}
+
+void AFPSPlayerController::FirePressed()
+{
+	if (AFPSCharacter* ControlledCharacter = Cast<AFPSCharacter>(GetPawn()))
+	{
+		ControlledCharacter->ServerSetTriggerHeld(true);
+	}
+}
+
+void AFPSPlayerController::FireReleased()
+{
+	if (AFPSCharacter* ControlledCharacter = Cast<AFPSCharacter>(GetPawn()))
+	{
+		ControlledCharacter->ServerSetTriggerHeld(false);
+	}
+}
+
+void AFPSPlayerController::ReloadPressed()
+{
+	if (AFPSCharacter* ControlledCharacter = Cast<AFPSCharacter>(GetPawn()))
+	{
+		ControlledCharacter->ServerReload();
+	}
+}
+
+void AFPSPlayerController::GetAvailableCommandAbilities(TArray<const UFPSCommandAbilityDef*>& OutAbilities) const
+{
+	OutAbilities.Reset();
+	const AFPSGameState* GameState = GetWorld()->GetGameState<AFPSGameState>();
+	const AFPSPlayerState* FPSPlayer = GetPlayerState<AFPSPlayerState>();
+	const AFPSTeamState* Team = GameState && FPSPlayer ? GameState->GetTeam(FPSPlayer->GetTeamId()) : nullptr;
+	if (!Team)
+	{
+		return;
+	}
+	for (const UFPSCommandAbilityDef* Ability : GameState->GetCommandAbilities())
+	{
+		const EFPSCommandAbilityStatus Status = Team->GetCommandAbilityStatus(FPSPlayer, Ability);
+		if (Ability && Status != EFPSCommandAbilityStatus::NoAuthority && Status != EFPSCommandAbilityStatus::WrongRole)
+		{
+			OutAbilities.Add(Ability);
+		}
+	}
+}
+
+const UFPSCommandAbilityDef* AFPSPlayerController::GetSelectedCommandAbility() const
+{
+	TArray<const UFPSCommandAbilityDef*> Abilities;
+	GetAvailableCommandAbilities(Abilities);
+	return Abilities.Num() > 0 ? Abilities[SelectedCommandIndex % Abilities.Num()] : nullptr;
+}
+
+void AFPSPlayerController::NextCommandPressed()
+{
+	TArray<const UFPSCommandAbilityDef*> Abilities;
+	GetAvailableCommandAbilities(Abilities);
+	SelectedCommandIndex = Abilities.Num() > 0 ? (SelectedCommandIndex + 1) % Abilities.Num() : 0;
+}
+
+void AFPSPlayerController::CommandPressed()
+{
+	// Uses the selected ability, aimed where the player is looking.
+	const AFPSGameState* GameState = GetWorld()->GetGameState<AFPSGameState>();
+	const AFPSPlayerState* FPSPlayer = GetPlayerState<AFPSPlayerState>();
+	const AFPSTeamState* Team = GameState && FPSPlayer ? GameState->GetTeam(FPSPlayer->GetTeamId()) : nullptr;
+	const UFPSCommandAbilityDef* Ability = GetSelectedCommandAbility();
+	if (!Team || !Ability || !GetPawn() || !Team->CanUseCommandAbility(FPSPlayer, Ability))
+	{
+		return;
+	}
+
+	FVector ViewLocation;
+	FRotator ViewRotation;
+	GetPlayerViewPoint(ViewLocation, ViewRotation);
+
+	FHitResult Hit;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(FPSCommandTarget), true, GetPawn());
+	if (GetWorld()->LineTraceSingleByChannel(Hit, ViewLocation, ViewLocation + ViewRotation.Vector() * 50000., ECC_Visibility, Params))
+	{
+		ServerUseCommandAbility(Ability, Hit.ImpactPoint);
+	}
+}
+
+void AFPSPlayerController::ServerUseCommandAbility_Implementation(const UFPSCommandAbilityDef* Ability, FVector_NetQuantize TargetLocation)
+{
+	const AFPSGameState* GameState = GetWorld()->GetGameState<AFPSGameState>();
+	const AFPSPlayerState* FPSPlayer = GetPlayerState<AFPSPlayerState>();
+	AFPSTeamState* Team = GameState && FPSPlayer ? GameState->GetTeam(FPSPlayer->GetTeamId()) : nullptr;
+
+	// Only abilities this match offers, and only from a living leader.
+	if (Team && Ability && GetPawn() && GameState->GetCommandAbilities().Contains(Ability))
+	{
+		Team->UseCommandAbility(this, Ability, TargetLocation);
+	}
+}
+
+void AFPSPlayerController::RepairPressed()
+{
+	if (AFPSCharacter* ControlledCharacter = Cast<AFPSCharacter>(GetPawn()))
+	{
+		ControlledCharacter->ServerSetRepairing(true);
+	}
+}
+
+void AFPSPlayerController::RepairReleased()
+{
+	if (AFPSCharacter* ControlledCharacter = Cast<AFPSCharacter>(GetPawn()))
+	{
+		ControlledCharacter->ServerSetRepairing(false);
+	}
+}

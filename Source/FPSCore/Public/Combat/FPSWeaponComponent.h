@@ -1,0 +1,62 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Components/ActorComponent.h"
+#include "Engine/NetSerialization.h"
+#include "FPSWeaponComponent.generated.h"
+
+class UFPSWeaponDef;
+
+/**
+ * The weapon a character is holding. Firing is fully server-side for now: the client only
+ * reports whether the trigger is held, and the server traces from the pawn's view.
+ * Client-side prediction and lag compensation come later.
+ */
+UCLASS(ClassGroup = "FPS", meta = (BlueprintSpawnableComponent))
+class FPSCORE_API UFPSWeaponComponent : public UActorComponent
+{
+	GENERATED_BODY()
+
+public:
+	UFPSWeaponComponent();
+
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+	/** Server only. Equips the weapon with a full magazine. Null disarms. */
+	void SetWeapon(UFPSWeaponDef* InWeapon);
+
+	/** Server only. */
+	void SetTriggerHeld(bool bHeld);
+	void StartReload();
+
+	UFUNCTION(BlueprintPure, Category = "Weapon")
+	const UFPSWeaponDef* GetWeapon() const { return Weapon; }
+
+	UFUNCTION(BlueprintPure, Category = "Weapon")
+	int32 GetAmmoInMagazine() const { return AmmoInMagazine; }
+
+	UFUNCTION(BlueprintPure, Category = "Weapon")
+	bool IsReloading() const { return bReloading; }
+
+private:
+	void FireShot();
+	void FinishReload();
+
+	UFUNCTION(NetMulticast, Unreliable)
+	void MulticastShotFired(FVector_NetQuantize Start, FVector_NetQuantize End);
+
+	UPROPERTY(Replicated)
+	TObjectPtr<UFPSWeaponDef> Weapon;
+
+	UPROPERTY(Replicated)
+	int32 AmmoInMagazine = 0;
+
+	UPROPERTY(Replicated)
+	bool bReloading = false;
+
+	bool bTriggerHeld = false;
+	double LastShotTime = -1000.0;
+	FTimerHandle FireTimer;
+	FTimerHandle ReloadTimer;
+};

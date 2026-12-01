@@ -1,0 +1,176 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Engine/DataAsset.h"
+#include "Kismet/BlueprintFunctionLibrary.h"
+#include "FPSFittingTypes.generated.h"
+
+UENUM(BlueprintType)
+enum class EFPSSlotType : uint8
+{
+	Primary,
+	Sidearm,
+	Grenade,
+	Equipment,
+	/** Offensive / shield-side modules. */
+	High,
+	/** Defensive / armour-side modules. */
+	Low
+};
+
+/** A suit frame: the chassis a fitting is built on. Sets the slot layout and the two fitting budgets. */
+UCLASS(BlueprintType)
+class FPSCORE_API UFPSFrameDef : public UPrimaryDataAsset
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Fitting")
+	FText DisplayName;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Fitting", meta = (ClampMin = 0))
+	int32 ProcessorCapacity = 0;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Fitting", meta = (ClampMin = 0))
+	int32 PowerCapacity = 0;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Fitting")
+	TMap<EFPSSlotType, int32> Slots;
+
+	/** Regenerating outer layer. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Stats", meta = (ClampMin = 0))
+	float BaseShield = 0.f;
+
+	/** Inner layer; does not regenerate. The wearer dies when it reaches zero. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Stats", meta = (ClampMin = 1))
+	float BaseArmor = 100.f;
+
+	/** Gear tier, used for per-bracket gear caps. 1 = basic. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Economy", meta = (ClampMin = 1))
+	int32 Tier = 1;
+
+	/** Currency cost of one copy. A copy is consumed each time the fitting dies. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Economy", meta = (ClampMin = 0))
+	int32 Price = 0;
+};
+
+/** Anything that goes in a slot: weapons, equipment and modules. */
+UCLASS(BlueprintType)
+class FPSCORE_API UFPSModuleDef : public UPrimaryDataAsset
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Fitting")
+	FText DisplayName;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Fitting")
+	EFPSSlotType SlotType = EFPSSlotType::High;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Fitting", meta = (ClampMin = 0))
+	int32 ProcessorCost = 0;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Fitting", meta = (ClampMin = 0))
+	int32 PowerCost = 0;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Stats")
+	float ShieldBonus = 0.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Stats")
+	float ArmorBonus = 0.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Economy", meta = (ClampMin = 1))
+	int32 Tier = 1;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Economy", meta = (ClampMin = 0))
+	int32 Price = 0;
+};
+
+USTRUCT(BlueprintType)
+struct FPSCORE_API FFPSFitting
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fitting")
+	TObjectPtr<UFPSFrameDef> Frame;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fitting")
+	TArray<TObjectPtr<UFPSModuleDef>> Modules;
+};
+
+/** What a fitting adds up to once it is worn. */
+USTRUCT(BlueprintType)
+struct FPSCORE_API FFPSFittingStats
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "Fitting")
+	float MaxShield = 0.f;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Fitting")
+	float MaxArmor = 0.f;
+};
+
+/**
+ * The fitting a player brings into a match and how many copies they own.
+ * Each death consumes one copy; at zero the player falls back to the free starter fitting.
+ */
+USTRUCT(BlueprintType)
+struct FPSCORE_API FFPSLoadout
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "Fitting")
+	FFPSFitting Fitting;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Fitting")
+	int32 Copies = 0;
+
+	bool HasCopies() const { return Fitting.Frame && Copies > 0; }
+
+	/** Returns the number of copies left. */
+	int32 ConsumeCopy();
+};
+
+class UFPSWeaponDef;
+
+UENUM(BlueprintType)
+enum class EFPSFittingError : uint8
+{
+	None,
+	NoFrame,
+	EmptyModule,
+	TooManyInSlot,
+	ProcessorExceeded,
+	PowerExceeded,
+	TierCapExceeded
+};
+
+UCLASS()
+class FPSCORE_API UFPSFittingLibrary : public UBlueprintFunctionLibrary
+{
+	GENERATED_BODY()
+
+public:
+	/**
+	 * Checks slot counts and both budgets. MaxTier > 0 also enforces a gear-tier cap,
+	 * which is how low-bracket matches keep high-tier gear out.
+	 */
+	UFUNCTION(BlueprintPure, Category = "Fitting")
+	static EFPSFittingError ValidateFitting(const FFPSFitting& Fitting, int32 MaxTier = 0);
+
+	/** Currency lost when this fitting dies: the frame plus everything on it. */
+	UFUNCTION(BlueprintPure, Category = "Fitting")
+	static int32 GetFittingPrice(const FFPSFitting& Fitting);
+
+	UFUNCTION(BlueprintPure, Category = "Fitting")
+	static FFPSFittingStats GetFittingStats(const FFPSFitting& Fitting);
+
+	/** The weapon in the primary slot, if any. */
+	UFUNCTION(BlueprintPure, Category = "Fitting")
+	static UFPSWeaponDef* GetPrimaryWeapon(const FFPSFitting& Fitting);
+
+	/** Free fitting everyone always has. Never consumed on death. */
+	UFUNCTION(BlueprintPure, Category = "Fitting")
+	static FFPSFitting GetStarterFitting();
+};
