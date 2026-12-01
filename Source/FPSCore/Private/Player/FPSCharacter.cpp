@@ -1,6 +1,9 @@
 #include "Player/FPSCharacter.h"
 #include "Combat/FPSHealthComponent.h"
 #include "Combat/FPSWeaponComponent.h"
+#include "Combat/FPSEquipmentComponent.h"
+#include "Fitting/FPSEquipmentDef.h"
+#include "Deployable/FPSDeployable.h"
 #include "Fitting/FPSFittingTypes.h"
 #include "Fitting/FPSWeaponDef.h"
 #include "Game/FPSGameMode.h"
@@ -41,6 +44,7 @@ AFPSCharacter::AFPSCharacter()
 
 	Health = CreateDefaultSubobject<UFPSHealthComponent>(TEXT("Health"));
 	Weapon = CreateDefaultSubobject<UFPSWeaponComponent>(TEXT("Weapon"));
+	Equipment = CreateDefaultSubobject<UFPSEquipmentComponent>(TEXT("Equipment"));
 }
 
 void AFPSCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -64,6 +68,7 @@ void AFPSCharacter::ApplyFitting(const FFPSFitting& Fitting)
 		const FFPSFittingStats Stats = UFPSFittingLibrary::GetFittingStats(Fitting);
 		Health->InitVitals(Stats.MaxShield, Stats.MaxArmor);
 		Weapon->SetWeapon(UFPSFittingLibrary::GetPrimaryWeapon(Fitting));
+		Equipment->SetEquipment(Fitting);
 	}
 }
 
@@ -101,7 +106,7 @@ void AFPSCharacter::Die(AController* Killer)
 		return;
 	}
 	bDead = true;
-	bRepairing = false;
+	bEquipmentHeld = false;
 	Weapon->SetWeapon(nullptr);
 
 	AController* Victim = GetController();
@@ -142,31 +147,63 @@ void AFPSCharacter::ServerReload_Implementation()
 	}
 }
 
-void AFPSCharacter::ServerSetRepairing_Implementation(bool bHeld)
+void AFPSCharacter::ServerNextEquipment_Implementation()
 {
-	bRepairing = bHeld && !bDead;
+	if (!bDead)
+	{
+		Equipment->SelectNext();
+	}
+}
+
+void AFPSCharacter::ServerSetEquipmentHeld_Implementation(bool bHeld)
+{
+	bEquipmentHeld = bHeld && !bDead;
+	if (!bEquipmentHeld)
+	{
+		return;
+	}
+
+	// A deployable is placed on the press, on a surface flat enough to stand on.
+	const FFPSEquipmentSlot* Slot = Equipment->GetSelected();
+	if (Slot && Slot->Def && Slot->Def->DeployableClass)
+	{
+		const FVector Start = GetPawnViewLocation();
+		const FVector End = Start + GetBaseAimRotation().Vector() * EquipmentRange;
+		FHitResult Hit;
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(FPSDeployTrace), false, this);
+		if (GetWorld()->LineTraceSingleByChannel(Hit, Start, End, ECC_Visibility, Params) && Hit.ImpactNormal.Z > 0.7f)
+		{
+			Equipment->DeploySelected(Hit.ImpactPoint + FVector(0., 0., 25.), GetActorRotation().Yaw);
+		}
+	}
 }
 
 void AFPSCharacter::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 
-	if (!bRepairing || !HasAuthority())
+	if (!bEquipmentHeld || !HasAuthority())
 	{
 		return;
 	}
 
-	const AFPSPlayerState* Player = GetPlayerState<AFPSPlayerState>();
+	// Holding the key with a repair tool selected repairs the friendly structure in view.
+	const FFPSEquipmentSlot* Slot = Equipment->GetSelected();
+	if (!Slot || !Slot->Def || !Slot->Def->IsRepairTool())
+	{
+		return;
+	}
+
 	const FVector Start = GetPawnViewLocation();
-	const FVector End = Start + GetBaseAimRotation().Vector() * RepairRange;
+	const FVector End = Start + GetBaseAimRotation().Vector() * EquipmentRange;
 	FHitResult Hit;
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(FPSRepairTrace), false, this);
-	if (Player && GetWorld()->LineTraceSingleByChannel(Hit, Start, End, ECC_Visibility, Params))
+	if (GetWorld()->LineTraceSingleByChannel(Hit, Start, End, ECC_Visibility, Params))
 	{
 		AFPSInfrastructure* Structure = Cast<AFPSInfrastructure>(Hit.GetActor());
-		if (Structure && Structure->GetTeamId() == Player->GetTeamId())
+		if (Structure && Structure->GetTeamId() == GetTeamId())
 		{
-			Structure->Repair(RepairRate * DeltaSeconds);
+			Structure->Repair(Slot->Def->StructureRepairRate * DeltaSeconds);
 		}
 	}
 }

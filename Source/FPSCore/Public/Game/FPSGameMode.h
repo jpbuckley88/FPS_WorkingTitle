@@ -32,6 +32,7 @@ public:
 	virtual void Logout(AController* Exiting) override;
 	virtual AActor* ChoosePlayerStart_Implementation(AController* Player) override;
 	virtual bool ShouldSpawnAtStartSpot(AController* Player) override { return false; }
+	virtual void RestartPlayer(AController* NewPlayer) override;
 
 	/** Called by a pawn when it dies. Killer may be null (world damage) or the victim (suicide). */
 	virtual void NotifyKilled(AController* Killer, AController* Victim);
@@ -50,6 +51,13 @@ public:
 	EFPSFittingError EquipLoadout(AFPSPlayerState* Player, const FFPSFitting& Fitting, int32 Copies);
 
 protected:
+	/**
+	 * Finds a forward spawn for the player: their squad's rally point, then their own spawn
+	 * beacon, then a squad mate's. Returns false if they should spawn at base. This stands in
+	 * for a spawn-selection screen.
+	 */
+	bool FindForwardSpawn(const AController* Player, FTransform& OutTransform) const;
+
 	/** Records the winner and ends the match. */
 	void FinishMatch(uint8 WinningTeamId);
 

@@ -5,6 +5,8 @@
 #include "Command/FPSCommandEffect.h"
 #include "Fitting/FPSFittingTypes.h"
 #include "Fitting/FPSWeaponDef.h"
+#include "Fitting/FPSEquipmentDef.h"
+#include "Deployable/FPSDeployable.h"
 #include "Combat/FPSVitals.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -219,11 +221,27 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FFPSLoadoutTest, "FPS.Fitting.Loadout",
 
 bool FFPSLoadoutTest::RunTest(const FString& Parameters)
 {
-	// The starter fitting must itself be legal, at the lowest tier cap.
-	const FFPSFitting Starter = UFPSFittingLibrary::GetStarterFitting();
-	TestEqual(TEXT("starter fitting is valid at tier 1"), UFPSFittingLibrary::ValidateFitting(Starter, 1), EFPSFittingError::None);
-	TestEqual(TEXT("starter fitting is free"), UFPSFittingLibrary::GetFittingPrice(Starter), 0);
-	TestNotNull(TEXT("starter fitting has a primary weapon"), UFPSFittingLibrary::GetPrimaryWeapon(Starter));
+	// Every starter fitting must itself be legal at the lowest tier cap, free, armed and equipped.
+	const TArray<FFPSNamedFitting> Starters = UFPSFittingLibrary::GetStarterFittings();
+	TestEqual(TEXT("starter fitting count"), Starters.Num(), 3);
+	for (const FFPSNamedFitting& Named : Starters)
+	{
+		const FFPSFitting& Starter = Named.Fitting;
+		TestEqual(TEXT("starter fitting is valid at tier 1"), UFPSFittingLibrary::ValidateFitting(Starter, 1), EFPSFittingError::None);
+		TestEqual(TEXT("starter fitting is free"), UFPSFittingLibrary::GetFittingPrice(Starter), 0);
+		TestNotNull(TEXT("starter fitting has a primary weapon"), UFPSFittingLibrary::GetPrimaryWeapon(Starter));
+
+		int32 EquipmentCount = 0;
+		for (const UFPSModuleDef* Module : Starter.Modules)
+		{
+			if (const UFPSEquipmentDef* Equipment = Cast<UFPSEquipmentDef>(Module))
+			{
+				++EquipmentCount;
+				TestTrue(TEXT("equipment is a tool or a deployable"), Equipment->IsRepairTool() != (Equipment->DeployableClass != nullptr));
+			}
+		}
+		TestEqual(TEXT("starter fitting fills both equipment slots"), EquipmentCount, 2);
+	}
 
 	// Stats: frame base plus module bonuses.
 	UFPSFrameDef* Frame = NewObject<UFPSFrameDef>();

@@ -6,6 +6,7 @@
 #include "Command/FPSCommandAbilityDef.h"
 #include "Command/FPSCommandEffect.h"
 #include "Game/FPSObjective.h"
+#include "Deployable/FPSDeployable.h"
 #include "Player/FPSCharacter.h"
 #include "Player/FPSHUD.h"
 #include "Player/FPSPlayerController.h"
@@ -98,6 +99,7 @@ void AFPSGameMode::Logout(AController* Exiting)
 		{
 			Team->RemovePlayer(Player);
 		}
+		Player->DestroyDeployables();
 	}
 
 	Super::Logout(Exiting);
@@ -128,15 +130,6 @@ AActor* AFPSGameMode::ChoosePlayerStart_Implementation(AController* Player)
 	const AFPSPlayerState* PlayerState = Player ? Player->GetPlayerState<AFPSPlayerState>() : nullptr;
 	if (PlayerState && PlayerState->GetTeamId() != AFPSPlayerState::NoTeam)
 	{
-		// An active rally point for the player's squad takes priority over base spawns.
-		for (TActorIterator<AFPSRallyPoint> It(GetWorld()); It; ++It)
-		{
-			if (It->GetTeamId() == PlayerState->GetTeamId() && It->GetSquadIndex() == PlayerState->GetSquadIndex())
-			{
-				return *It;
-			}
-		}
-
 		const FName TeamTag(*FString::Printf(TEXT("Team%d"), PlayerState->GetTeamId()));
 		TArray<APlayerStart*> Starts;
 		for (TActorIterator<APlayerStart> It(GetWorld()); It; ++It)
@@ -263,4 +256,59 @@ void AFPSGameMode::RespawnTeamNow(uint8 TeamId)
 			RestartPlayer(Controller);
 		}
 	}
+}
+
+bool AFPSGameMode::FindForwardSpawn(const AController* Player, FTransform& OutTransform) const
+{
+	const AFPSPlayerState* PlayerState = Player ? Player->GetPlayerState<AFPSPlayerState>() : nullptr;
+	if (!PlayerState || PlayerState->GetTeamId() == AFPSPlayerState::NoTeam)
+	{
+		return false;
+	}
+
+	const AActor* Spot = nullptr;
+	for (TActorIterator<AFPSRallyPoint> It(GetWorld()); It && !Spot; ++It)
+	{
+		if (It->GetTeamId() == PlayerState->GetTeamId() && It->GetSquadIndex() == PlayerState->GetSquadIndex())
+		{
+			Spot = *It;
+		}
+	}
+	if (!Spot)
+	{
+		const AActor* SquadBeacon = nullptr;
+		for (TActorIterator<AFPSSpawnBeacon> It(GetWorld()); It && !Spot; ++It)
+		{
+			const AFPSPlayerState* BeaconOwner = It->GetOwningPlayer();
+			if (BeaconOwner == PlayerState)
+			{
+				Spot = *It;
+			}
+			else if (!SquadBeacon && BeaconOwner && It->GetTeamId() == PlayerState->GetTeamId()
+				&& BeaconOwner->GetSquadIndex() == PlayerState->GetSquadIndex())
+			{
+				SquadBeacon = *It;
+			}
+		}
+		Spot = Spot ? Spot : SquadBeacon;
+	}
+	if (!Spot)
+	{
+		return false;
+	}
+
+	// Lifted so the pawn is not placed in the ground.
+	OutTransform = FTransform(FRotator(0., Spot->GetActorRotation().Yaw, 0.), Spot->GetActorLocation() + FVector(0., 0., 100.));
+	return true;
+}
+
+void AFPSGameMode::RestartPlayer(AController* NewPlayer)
+{
+	FTransform Transform;
+	if (NewPlayer && !NewPlayer->IsPendingKillPending() && FindForwardSpawn(NewPlayer, Transform))
+	{
+		RestartPlayerAtTransform(NewPlayer, Transform);
+		return;
+	}
+	Super::RestartPlayer(NewPlayer);
 }

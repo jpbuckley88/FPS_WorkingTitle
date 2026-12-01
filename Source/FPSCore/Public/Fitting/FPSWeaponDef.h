@@ -29,6 +29,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weapon", meta = (ClampMin = 1))
 	int32 MagazineSize = 30;
 
+	/** Spare rounds carried besides the loaded magazine. Refilled by ammo kits and supply drops. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weapon", meta = (ClampMin = 0))
+	int32 MaxReserveAmmo = 120;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weapon", meta = (ClampMin = 0, Units = "s"))
 	float ReloadSeconds = 2.f;
 

@@ -1,8 +1,14 @@
 #include "Fitting/FPSStarterFitting.h"
+#include "Deployable/FPSDeployable.h"
 
 UFPSWeaponDef::UFPSWeaponDef()
 {
 	SlotType = EFPSSlotType::Primary;
+}
+
+UFPSEquipmentDef::UFPSEquipmentDef()
+{
+	SlotType = EFPSSlotType::Equipment;
 }
 
 UFPSStarterFrameDef::UFPSStarterFrameDef()
@@ -13,7 +19,7 @@ UFPSStarterFrameDef::UFPSStarterFrameDef()
 	Slots.Add(EFPSSlotType::Primary, 1);
 	Slots.Add(EFPSSlotType::Sidearm, 1);
 	Slots.Add(EFPSSlotType::Grenade, 1);
-	Slots.Add(EFPSSlotType::Equipment, 1);
+	Slots.Add(EFPSSlotType::Equipment, 2);
 	Slots.Add(EFPSSlotType::High, 1);
 	Slots.Add(EFPSSlotType::Low, 1);
 	BaseShield = 100.f;
@@ -28,4 +34,27 @@ UFPSStarterRifleDef::UFPSStarterRifleDef()
 	Damage = 22.f;
 	RoundsPerMinute = 600.f;
 	MagazineSize = 30;
+	MaxReserveAmmo = 120;
+}
+
+UFPSStarterEquipment::UFPSStarterEquipment()
+{
+	auto Make = [this](const TCHAR* Name, const FText& DisplayName, UClass* Deployable, int32 Charges)
+	{
+		UFPSEquipmentDef* Def = CreateDefaultSubobject<UFPSEquipmentDef>(Name);
+		Def->DisplayName = DisplayName;
+		Def->ProcessorCost = 15;
+		Def->PowerCost = 5;
+		Def->DeployableClass = Deployable;
+		Def->Charges = Charges;
+		return Def;
+	};
+
+	RepairTool = Make(TEXT("RepairTool"), INVTEXT("Repair Tool"), nullptr, 1);
+	RepairTool->StructureRepairRate = 100.f;
+
+	AmmoKit = Make(TEXT("AmmoKit"), INVTEXT("Ammo Kit"), AFPSAmmoKit::StaticClass(), 2);
+	RepairKit = Make(TEXT("RepairKit"), INVTEXT("Repair Kit"), AFPSRepairKit::StaticClass(), 2);
+	SpawnBeacon = Make(TEXT("SpawnBeacon"), INVTEXT("Spawn Beacon"), AFPSSpawnBeacon::StaticClass(), 2);
+	Scanner = Make(TEXT("Scanner"), INVTEXT("Scanner"), AFPSScanner::StaticClass(), 2);
 }

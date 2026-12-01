@@ -132,6 +132,19 @@ struct FPSCORE_API FFPSLoadout
 	int32 ConsumeCopy();
 };
 
+/** A fitting with a name, for lists the player picks from. */
+USTRUCT(BlueprintType)
+struct FPSCORE_API FFPSNamedFitting
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "Fitting")
+	FText Name;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Fitting")
+	FFPSFitting Fitting;
+};
+
 class UFPSWeaponDef;
 
 UENUM(BlueprintType)
@@ -170,7 +183,11 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Fitting")
 	static UFPSWeaponDef* GetPrimaryWeapon(const FFPSFitting& Fitting);
 
-	/** Free fitting everyone always has. Never consumed on death. */
+	/** The free fittings everyone always has. Never consumed on death. */
+	UFUNCTION(BlueprintPure, Category = "Fitting")
+	static TArray<FFPSNamedFitting> GetStarterFittings();
+
+	/** The first starter fitting. */
 	UFUNCTION(BlueprintPure, Category = "Fitting")
 	static FFPSFitting GetStarterFitting();
 };

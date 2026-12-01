@@ -1,6 +1,8 @@
 #include "Command/FPSCommandEffect.h"
 #include "Command/FPSCommandAbilityDef.h"
 #include "Combat/FPSHealthComponent.h"
+#include "Combat/FPSWeaponComponent.h"
+#include "Deployable/FPSDeployable.h"
 #include "FPSGameplayTags.h"
 #include "Game/FPSGameMode.h"
 #include "Game/FPSPlayerState.h"
@@ -215,6 +217,7 @@ void AFPSSupplyCrate::Pulse()
 			&& FVector::DistSquared(It->GetActorLocation(), GetActorLocation()) <= FMath::Square(Radius))
 		{
 			It->GetHealth()->RestoreArmor(ArmorPerSecond);
+			It->GetWeaponComponent()->AddReserveAmmo(RoundsPerSecond);
 		}
 	}
 }
@@ -240,15 +243,18 @@ bool AFPSReconSweep::IsRevealed(const UWorld* World, uint8 ViewerTeamId, const A
 		return false;
 	}
 
+	// Seen by either a recon sweep or a deployed scanner, unless the target's own team is jamming there.
 	const FVector Location = Target->GetActorLocation();
-	for (TActorIterator<AFPSReconSweep> It(World); It; ++It)
+	bool bSeen = false;
+	for (TActorIterator<AFPSReconSweep> It(World); It && !bSeen; ++It)
 	{
-		if (It->GetTeamId() == ViewerTeamId && FVector::DistSquared(It->GetActorLocation(), Location) <= FMath::Square(It->Radius))
-		{
-			return !AFPSJammingField::IsCoveredBy(World, Target->GetTeamId(), Location);
-		}
+		bSeen = It->GetTeamId() == ViewerTeamId && FVector::DistSquared(It->GetActorLocation(), Location) <= FMath::Square(It->Radius);
 	}
-	return false;
+	for (TActorIterator<AFPSScanner> It(World); It && !bSeen; ++It)
+	{
+		bSeen = It->GetTeamId() == ViewerTeamId && FVector::DistSquared(It->GetActorLocation(), Location) <= FMath::Square(It->GetScanRadius());
+	}
+	return bSeen && !AFPSJammingField::IsCoveredBy(World, Target->GetTeamId(), Location);
 }
 
 void AFPSJammingField::BeginPlay()
@@ -312,8 +318,6 @@ void AFPSRallyPoint::BeginPlay()
 	{
 		const AFPSPlayerState* Player = GetLeader() ? GetLeader()->GetPlayerState<AFPSPlayerState>() : nullptr;
 		SquadIndex = Player ? Player->GetSquadIndex() : INDEX_NONE;
-		// Lift it off the surface the leader pointed at so respawning players are not placed in the ground.
-		AddActorWorldOffset(FVector(0., 0., 100.));
 		SetLifeSpan(Lifetime);
 	}
 }

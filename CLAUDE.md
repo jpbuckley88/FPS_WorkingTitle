@@ -22,13 +22,14 @@ The game takes mechanics from the genre but uses its own setting, names, faction
   - `Command/`: hierarchy shape, team roster (pure data keyed by player id), command ability definitions
   - `Infrastructure/`: map structures and the world subsystem that tracks them
   - `Fitting/`: frame and module definitions, fitting validation
-  - `Combat/`: shield/armour vitals (pure data), health component, weapon component (server-side hitscan)
+  - `Combat/`: shield/armour vitals (pure data), health component, weapon component (server-side hitscan, limited reserve ammo), equipment component
+  - `Deployable/`: player-placed equipment (spawn beacon, ammo kit, repair kit, scanner)
   - `Player/`: character, player controller (input actions and key bindings built in code), canvas placeholder HUD
   - `Game/`: game mode (teams, respawn, reserves, gear-tier cap), game state, team state, player state
   - `Private/Tests/`: automation tests, all under the `FPS.` prefix
 - Blender sources belong outside `Content/` (e.g. `Art/`); export FBX/glTF into `Content/`.
 
-The game runs with no content assets: the starter fitting (`Fitting/FPSStarterFitting.h`) and the default command ability roster (`UFPSBuiltInAbilities`) are defined in code, and the pawn body, infrastructure body, tracers, explosions and HUD are placeholders. Command abilities are carried out by `AFPSCommandEffect` actors spawned by the team state; cooldowns are per leader. Attackers win by capturing every `AFPSObjective` on the map; either side loses by running out of reserves. Vacant platoon and company posts fill automatically from the leaders below (`FFPSTeamRoster::FillVacantPosts`). The test map is `/Game/Maps/TestRange`. Team spawns are `PlayerStart` actors tagged `Team0`, `Team1`, and so on.
+The game runs with no content assets: the starter fitting (`Fitting/FPSStarterFitting.h`) and the default command ability roster (`UFPSBuiltInAbilities`) are defined in code, and the pawn body, infrastructure body, tracers, explosions and HUD are placeholders. Command abilities are carried out by `AFPSCommandEffect` actors spawned by the team state; cooldowns are per leader. Attackers win by capturing every `AFPSObjective` on the map; either side loses by running out of reserves. Vacant platoon and company posts fill automatically from the leaders below (`FFPSTeamRoster::FillVacantPosts`). Two stand-ins exist until there are proper screens: the L key cycles the three free starter fittings for the next spawn (instead of a loadout screen), and players respawn at their squad's rally point, else their own spawn beacon, else a squad mate's, else base (instead of spawn selection). The test map is `/Game/Maps/TestRange`. Team spawns are `PlayerStart` actors tagged `Team0`, `Team1`, and so on.
 
 ## Build and test
 

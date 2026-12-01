@@ -1,13 +1,15 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Fitting/FPSEquipmentDef.h"
 #include "Fitting/FPSWeaponDef.h"
 #include "FPSStarterFitting.generated.h"
 
 /**
- * The free starter fitting, defined in code so the game is playable with no content.
- * The class default objects are used as the definitions (see UFPSFittingLibrary::GetStarterFitting).
- * Placeholder numbers; replace with authored data assets once there is a balance pass.
+ * The free starter gear, defined in code so the game is playable with no content.
+ * The class default objects (and their default subobjects) are used as the definitions,
+ * which gives them stable names for replication. Placeholder numbers; replace with
+ * authored data assets once there is a balance pass.
  */
 UCLASS(NotBlueprintable)
 class FPSCORE_API UFPSStarterFrameDef : public UFPSFrameDef
@@ -25,4 +27,29 @@ class FPSCORE_API UFPSStarterRifleDef : public UFPSWeaponDef
 
 public:
 	UFPSStarterRifleDef();
+};
+
+/** The starter equipment. */
+UCLASS(NotBlueprintable)
+class FPSCORE_API UFPSStarterEquipment : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	UFPSStarterEquipment();
+
+	UPROPERTY()
+	TObjectPtr<UFPSEquipmentDef> RepairTool;
+
+	UPROPERTY()
+	TObjectPtr<UFPSEquipmentDef> AmmoKit;
+
+	UPROPERTY()
+	TObjectPtr<UFPSEquipmentDef> RepairKit;
+
+	UPROPERTY()
+	TObjectPtr<UFPSEquipmentDef> SpawnBeacon;
+
+	UPROPERTY()
+	TObjectPtr<UFPSEquipmentDef> Scanner;
 };

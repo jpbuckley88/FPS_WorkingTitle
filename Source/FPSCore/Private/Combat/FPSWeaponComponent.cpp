@@ -1,5 +1,7 @@
 #include "Combat/FPSWeaponComponent.h"
 #include "Fitting/FPSWeaponDef.h"
+#include "Player/FPSCharacter.h"
+#include "Player/FPSPingSubsystem.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
@@ -18,6 +20,7 @@ void UFPSWeaponComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& 
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(UFPSWeaponComponent, Weapon);
 	DOREPLIFETIME(UFPSWeaponComponent, AmmoInMagazine);
+	DOREPLIFETIME(UFPSWeaponComponent, ReserveAmmo);
 	DOREPLIFETIME(UFPSWeaponComponent, bReloading);
 }
 
@@ -39,6 +42,7 @@ void UFPSWeaponComponent::SetWeapon(UFPSWeaponDef* InWeapon)
 	GetWorld()->GetTimerManager().ClearAllTimersForObject(this);
 	Weapon = InWeapon;
 	AmmoInMagazine = Weapon ? Weapon->MagazineSize : 0;
+	ReserveAmmo = Weapon ? Weapon->MaxReserveAmmo : 0;
 	bReloading = false;
 	bTriggerHeld = false;
 }
@@ -117,7 +121,7 @@ void UFPSWeaponComponent::FireShot()
 
 void UFPSWeaponComponent::StartReload()
 {
-	if (!GetOwner()->HasAuthority() || !Weapon || bReloading || AmmoInMagazine >= Weapon->MagazineSize)
+	if (!GetOwner()->HasAuthority() || !Weapon || bReloading || ReserveAmmo <= 0 || AmmoInMagazine >= Weapon->MagazineSize)
 	{
 		return;
 	}
@@ -130,12 +134,22 @@ void UFPSWeaponComponent::FinishReload()
 	bReloading = false;
 	if (Weapon)
 	{
-		AmmoInMagazine = Weapon->MagazineSize;
+		const int32 Loaded = FMath::Min(Weapon->MagazineSize - AmmoInMagazine, ReserveAmmo);
+		AmmoInMagazine += Loaded;
+		ReserveAmmo -= Loaded;
 	}
 }
 
 void UFPSWeaponComponent::MulticastShotFired_Implementation(FVector_NetQuantize Start, FVector_NetQuantize End)
 {
+	// Firing gives the shooter's position away on the minimap.
+	const AFPSCharacter* Shooter = Cast<AFPSCharacter>(GetOwner());
+	UFPSPingSubsystem* Pings = GetWorld()->GetSubsystem<UFPSPingSubsystem>();
+	if (Shooter && Pings)
+	{
+		Pings->ReportShot(Shooter, Shooter->GetTeamId(), Shooter->GetActorLocation());
+	}
+
 #if ENABLE_DRAW_DEBUG
 	// Placeholder tracer until there are real effects.
 	if (GetNetMode() != NM_DedicatedServer)
@@ -144,4 +158,21 @@ void UFPSWeaponComponent::MulticastShotFired_Implementation(FVector_NetQuantize 
 		DrawDebugPoint(GetWorld(), End, 8.f, FColor::Yellow, false, 0.4f);
 	}
 #endif
+}
+
+int32 UFPSWeaponComponent::AddReserveAmmo(int32 Rounds)
+{
+	if (!GetOwner()->HasAuthority() || !Weapon || Rounds <= 0)
+	{
+		return 0;
+	}
+	const int32 Added = FMath::Min(Rounds, Weapon->MaxReserveAmmo - ReserveAmmo);
+	ReserveAmmo += Added;
+
+	// An empty weapon starts reloading as soon as it has something to load.
+	if (Added > 0 && AmmoInMagazine <= 0)
+	{
+		StartReload();
+	}
+	return Added;
 }

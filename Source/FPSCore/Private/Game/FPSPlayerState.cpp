@@ -1,4 +1,5 @@
 #include "Game/FPSPlayerState.h"
+#include "Deployable/FPSDeployable.h"
 #include "Net/UnrealNetwork.h"
 
 void AFPSPlayerState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -9,11 +10,73 @@ void AFPSPlayerState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 	DOREPLIFETIME(AFPSPlayerState, Kills);
 	DOREPLIFETIME(AFPSPlayerState, Deaths);
 	DOREPLIFETIME(AFPSPlayerState, Loadout);
+	DOREPLIFETIME(AFPSPlayerState, StarterIndex);
 }
 
 FFPSFitting AFPSPlayerState::GetActiveFitting() const
 {
-	return Loadout.HasCopies() ? Loadout.Fitting : UFPSFittingLibrary::GetStarterFitting();
+	if (Loadout.HasCopies())
+	{
+		return Loadout.Fitting;
+	}
+	const TArray<FFPSNamedFitting> Starters = UFPSFittingLibrary::GetStarterFittings();
+	return Starters[StarterIndex % Starters.Num()].Fitting;
+}
+
+FText AFPSPlayerState::GetActiveFittingName() const
+{
+	if (Loadout.HasCopies())
+	{
+		return Loadout.Fitting.Frame->DisplayName;
+	}
+	const TArray<FFPSNamedFitting> Starters = UFPSFittingLibrary::GetStarterFittings();
+	return Starters[StarterIndex % Starters.Num()].Name;
+}
+
+void AFPSPlayerState::CycleStarterFitting()
+{
+	if (HasAuthority())
+	{
+		StarterIndex = (StarterIndex + 1) % UFPSFittingLibrary::GetStarterFittings().Num();
+	}
+}
+
+void AFPSPlayerState::RegisterDeployable(AFPSDeployable* Deployable, int32 MaxActive)
+{
+	if (!HasAuthority() || !Deployable)
+	{
+		return;
+	}
+
+	Deployables.RemoveAll([](const TWeakObjectPtr<AFPSDeployable>& Item) { return !Item.IsValid(); });
+	Deployables.Add(Deployable);
+
+	int32 SameKind = 0;
+	for (const TWeakObjectPtr<AFPSDeployable>& Item : Deployables)
+	{
+		SameKind += Item->GetClass() == Deployable->GetClass() ? 1 : 0;
+	}
+	for (int32 Index = 0; Index < Deployables.Num() && SameKind > FMath::Max(1, MaxActive); ++Index)
+	{
+		if (Deployables[Index]->GetClass() == Deployable->GetClass())
+		{
+			Deployables[Index]->Destroy();
+			Deployables.RemoveAt(Index--);
+			--SameKind;
+		}
+	}
+}
+
+void AFPSPlayerState::DestroyDeployables()
+{
+	for (const TWeakObjectPtr<AFPSDeployable>& Item : Deployables)
+	{
+		if (Item.IsValid())
+		{
+			Item->Destroy();
+		}
+	}
+	Deployables.Reset();
 }
 
 void AFPSPlayerState::SetAssignment(uint8 InTeamId, int32 InSquadIndex)

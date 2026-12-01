@@ -28,6 +28,10 @@ public:
 	/** The ability the command key will use; null if the player has none. */
 	const UFPSCommandAbilityDef* GetSelectedCommandAbility() const;
 
+	/** Picks the next free starter fitting for the next spawn. Stands in for a loadout screen. */
+	UFUNCTION(Server, Reliable)
+	void ServerCycleStarterFitting();
+
 	/** Asks the server to use a command ability at a world location. */
 	UFUNCTION(Server, Reliable)
 	void ServerUseCommandAbility(const UFPSCommandAbilityDef* Ability, FVector_NetQuantize TargetLocation);
@@ -48,8 +52,10 @@ private:
 	void ReloadPressed();
 	void CommandPressed();
 	void NextCommandPressed();
-	void RepairPressed();
-	void RepairReleased();
+	void EquipmentPressed();
+	void EquipmentReleased();
+	void NextEquipmentPressed();
+	void NextFittingPressed();
 
 	UPROPERTY(Transient)
 	TObjectPtr<UInputMappingContext> MappingContext;
@@ -73,7 +79,13 @@ private:
 	TObjectPtr<UInputAction> CommandAction;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UInputAction> RepairAction;
+	TObjectPtr<UInputAction> EquipmentAction;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> NextEquipmentAction;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> NextFittingAction;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UInputAction> NextCommandAction;

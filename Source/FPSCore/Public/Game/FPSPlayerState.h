@@ -5,6 +5,8 @@
 #include "Fitting/FPSFittingTypes.h"
 #include "FPSPlayerState.generated.h"
 
+class AFPSDeployable;
+
 UCLASS()
 class FPSCORE_API AFPSPlayerState : public APlayerState
 {
@@ -34,6 +36,23 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Fitting")
 	FFPSFitting GetActiveFitting() const;
 
+	/** Which free starter fitting the player spawns in when they have no loadout copies. */
+	UFUNCTION(BlueprintPure, Category = "Fitting")
+	int32 GetStarterIndex() const { return StarterIndex; }
+
+	/** Name of the fitting the player will spawn in next. */
+	UFUNCTION(BlueprintPure, Category = "Fitting")
+	FText GetActiveFittingName() const;
+
+	/** Server only. Picks the next starter fitting; takes effect on the next spawn. */
+	void CycleStarterFitting();
+
+	/** Server only. Tracks a deployable this player placed and removes their oldest of that kind beyond MaxActive. */
+	void RegisterDeployable(AFPSDeployable* Deployable, int32 MaxActive);
+
+	/** Server only. Removes everything this player has placed. */
+	void DestroyDeployables();
+
 	/** Server only. Called by the team state, which owns the roster. */
 	void SetAssignment(uint8 InTeamId, int32 InSquadIndex);
 
@@ -59,4 +78,10 @@ private:
 
 	UPROPERTY(Replicated)
 	FFPSLoadout Loadout;
+
+	UPROPERTY(Replicated)
+	int32 StarterIndex = 0;
+
+	/** Oldest first. Server only. */
+	TArray<TWeakObjectPtr<AFPSDeployable>> Deployables;
 };

@@ -8,6 +8,7 @@ class UCameraComponent;
 class UStaticMeshComponent;
 class UFPSHealthComponent;
 class UFPSWeaponComponent;
+class UFPSEquipmentComponent;
 struct FFPSFitting;
 
 /** The infantry pawn. Its stats and weapon come from the fitting its player brought. */
@@ -34,6 +35,9 @@ public:
 	UFPSWeaponComponent* GetWeaponComponent() const { return Weapon; }
 
 	UFUNCTION(BlueprintPure, Category = "Character")
+	UFPSEquipmentComponent* GetEquipment() const { return Equipment; }
+
+	UFUNCTION(BlueprintPure, Category = "Character")
 	bool IsDead() const { return bDead; }
 
 	/** The owning player's team, or AFPSPlayerState::NoTeam. */
@@ -46,9 +50,15 @@ public:
 	UFUNCTION(Server, Reliable)
 	void ServerReload();
 
-	/** While held, repairs the friendly structure the player is looking at. */
+	/**
+	 * The equipment key. Pressing it places the selected deployable where the player is
+	 * looking; holding it with a repair tool selected repairs the friendly structure in view.
+	 */
 	UFUNCTION(Server, Reliable)
-	void ServerSetRepairing(bool bHeld);
+	void ServerSetEquipmentHeld(bool bHeld);
+
+	UFUNCTION(Server, Reliable)
+	void ServerNextEquipment();
 
 protected:
 	void Die(AController* Killer);
@@ -69,20 +79,17 @@ protected:
 	UPROPERTY(VisibleAnywhere, Category = "Character")
 	TObjectPtr<UFPSWeaponComponent> Weapon;
 
+	UPROPERTY(VisibleAnywhere, Category = "Character")
+	TObjectPtr<UFPSEquipmentComponent> Equipment;
+
 	UPROPERTY(ReplicatedUsing = OnRep_Dead)
 	bool bDead = false;
 
-	/**
-	 * Integrity restored per second while repairing. Every infantry can repair by hand for
-	 * now; this moves to a repair tool in the equipment slot later.
-	 */
-	UPROPERTY(EditDefaultsOnly, Category = "Character", meta = (ClampMin = 0))
-	float RepairRate = 100.f;
-
+	/** How far away equipment can be placed or a structure repaired. */
 	UPROPERTY(EditDefaultsOnly, Category = "Character", meta = (ClampMin = 0, Units = "cm"))
-	float RepairRange = 400.f;
+	float EquipmentRange = 400.f;
 
-	bool bRepairing = false;
+	bool bEquipmentHeld = false;
 
 	/** How long the body stays after death. */
 	UPROPERTY(EditDefaultsOnly, Category = "Character", meta = (ClampMin = 0.1, Units = "s"))

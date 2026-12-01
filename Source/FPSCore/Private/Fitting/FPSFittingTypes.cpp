@@ -44,12 +44,31 @@ UFPSWeaponDef* UFPSFittingLibrary::GetPrimaryWeapon(const FFPSFitting& Fitting)
 	return nullptr;
 }
 
+TArray<FFPSNamedFitting> UFPSFittingLibrary::GetStarterFittings()
+{
+	UFPSFrameDef* Frame = GetMutableDefault<UFPSStarterFrameDef>();
+	UFPSModuleDef* Rifle = GetMutableDefault<UFPSStarterRifleDef>();
+	const UFPSStarterEquipment* Equipment = GetDefault<UFPSStarterEquipment>();
+
+	auto Make = [Frame, Rifle](const FText& Name, UFPSEquipmentDef* First, UFPSEquipmentDef* Second)
+	{
+		FFPSNamedFitting Named;
+		Named.Name = Name;
+		Named.Fitting.Frame = Frame;
+		Named.Fitting.Modules = { Rifle, First, Second };
+		return Named;
+	};
+
+	return {
+		Make(INVTEXT("Militia Rifleman"), Equipment->RepairTool, Equipment->AmmoKit),
+		Make(INVTEXT("Militia Support"), Equipment->RepairKit, Equipment->SpawnBeacon),
+		Make(INVTEXT("Militia Scout"), Equipment->Scanner, Equipment->SpawnBeacon),
+	};
+}
+
 FFPSFitting UFPSFittingLibrary::GetStarterFitting()
 {
-	FFPSFitting Fitting;
-	Fitting.Frame = GetMutableDefault<UFPSStarterFrameDef>();
-	Fitting.Modules.Add(GetMutableDefault<UFPSStarterRifleDef>());
-	return Fitting;
+	return GetStarterFittings()[0].Fitting;
 }
 
 EFPSFittingError UFPSFittingLibrary::ValidateFitting(const FFPSFitting& Fitting, int32 MaxTier)

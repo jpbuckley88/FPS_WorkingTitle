@@ -110,10 +110,7 @@ protected:
 	float RunLength = 3000.f;
 };
 
-/**
- * A dropped crate that restores the armour of friendly infantry near it. It will also
- * resupply ammunition once weapons carry limited reserves.
- */
+/** A dropped crate that restores the armour and reserve ammunition of friendly infantry near it. */
 UCLASS()
 class FPSCORE_API AFPSSupplyCrate : public AFPSCommandEffect
 {
@@ -137,6 +134,9 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category = "Supply", meta = (ClampMin = 0))
 	float ArmorPerSecond = 20.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Supply", meta = (ClampMin = 0))
+	int32 RoundsPerSecond = 20;
 
 private:
 	FTimerHandle PulseTimer;

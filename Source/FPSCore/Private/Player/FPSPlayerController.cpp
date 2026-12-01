@@ -32,7 +32,9 @@ void AFPSPlayerController::BuildInput()
 	FireAction = MakeAction(TEXT("IA_Fire"), EInputActionValueType::Boolean);
 	ReloadAction = MakeAction(TEXT("IA_Reload"), EInputActionValueType::Boolean);
 	CommandAction = MakeAction(TEXT("IA_Command"), EInputActionValueType::Boolean);
-	RepairAction = MakeAction(TEXT("IA_Repair"), EInputActionValueType::Boolean);
+	EquipmentAction = MakeAction(TEXT("IA_Equipment"), EInputActionValueType::Boolean);
+	NextEquipmentAction = MakeAction(TEXT("IA_NextEquipment"), EInputActionValueType::Boolean);
+	NextFittingAction = MakeAction(TEXT("IA_NextFitting"), EInputActionValueType::Boolean);
 	NextCommandAction = MakeAction(TEXT("IA_NextCommand"), EInputActionValueType::Boolean);
 
 	MappingContext = NewObject<UInputMappingContext>(this, TEXT("IMC_Default"));
@@ -66,7 +68,9 @@ void AFPSPlayerController::BuildInput()
 	Context->MapKey(FireAction, EKeys::LeftMouseButton);
 	Context->MapKey(ReloadAction, EKeys::R);
 	Context->MapKey(CommandAction, EKeys::Q);
-	Context->MapKey(RepairAction, EKeys::F);
+	Context->MapKey(EquipmentAction, EKeys::F);
+	Context->MapKey(NextEquipmentAction, EKeys::X);
+	Context->MapKey(NextFittingAction, EKeys::L);
 	Context->MapKey(NextCommandAction, EKeys::E);
 }
 
@@ -110,9 +114,11 @@ void AFPSPlayerController::SetupInputComponent()
 		Input->BindAction(ReloadAction, ETriggerEvent::Started, this, &AFPSPlayerController::ReloadPressed);
 		Input->BindAction(CommandAction, ETriggerEvent::Started, this, &AFPSPlayerController::CommandPressed);
 		Input->BindAction(NextCommandAction, ETriggerEvent::Started, this, &AFPSPlayerController::NextCommandPressed);
-		Input->BindAction(RepairAction, ETriggerEvent::Started, this, &AFPSPlayerController::RepairPressed);
-		Input->BindAction(RepairAction, ETriggerEvent::Completed, this, &AFPSPlayerController::RepairReleased);
-		Input->BindAction(RepairAction, ETriggerEvent::Canceled, this, &AFPSPlayerController::RepairReleased);
+		Input->BindAction(EquipmentAction, ETriggerEvent::Started, this, &AFPSPlayerController::EquipmentPressed);
+		Input->BindAction(EquipmentAction, ETriggerEvent::Completed, this, &AFPSPlayerController::EquipmentReleased);
+		Input->BindAction(EquipmentAction, ETriggerEvent::Canceled, this, &AFPSPlayerController::EquipmentReleased);
+		Input->BindAction(NextEquipmentAction, ETriggerEvent::Started, this, &AFPSPlayerController::NextEquipmentPressed);
+		Input->BindAction(NextFittingAction, ETriggerEvent::Started, this, &AFPSPlayerController::NextFittingPressed);
 	}
 }
 
@@ -245,18 +251,39 @@ void AFPSPlayerController::ServerUseCommandAbility_Implementation(const UFPSComm
 	}
 }
 
-void AFPSPlayerController::RepairPressed()
+void AFPSPlayerController::EquipmentPressed()
 {
 	if (AFPSCharacter* ControlledCharacter = Cast<AFPSCharacter>(GetPawn()))
 	{
-		ControlledCharacter->ServerSetRepairing(true);
+		ControlledCharacter->ServerSetEquipmentHeld(true);
 	}
 }
 
-void AFPSPlayerController::RepairReleased()
+void AFPSPlayerController::EquipmentReleased()
 {
 	if (AFPSCharacter* ControlledCharacter = Cast<AFPSCharacter>(GetPawn()))
 	{
-		ControlledCharacter->ServerSetRepairing(false);
+		ControlledCharacter->ServerSetEquipmentHeld(false);
+	}
+}
+
+void AFPSPlayerController::NextEquipmentPressed()
+{
+	if (AFPSCharacter* ControlledCharacter = Cast<AFPSCharacter>(GetPawn()))
+	{
+		ControlledCharacter->ServerNextEquipment();
+	}
+}
+
+void AFPSPlayerController::NextFittingPressed()
+{
+	ServerCycleStarterFitting();
+}
+
+void AFPSPlayerController::ServerCycleStarterFitting_Implementation()
+{
+	if (AFPSPlayerState* FPSPlayer = GetPlayerState<AFPSPlayerState>())
+	{
+		FPSPlayer->CycleStarterFitting();
 	}
 }
