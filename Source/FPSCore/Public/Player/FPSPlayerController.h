@@ -71,6 +71,8 @@ private:
 	void JumpReleased();
 	void SprintPressed();
 	void SprintReleased();
+	void AimPressed();
+	void AimReleased();
 	void CrouchPressed();
 	void CrouchReleased();
 	void FirePressed();
@@ -111,6 +113,9 @@ private:
 	TObjectPtr<UInputAction> FireAction;
 
 	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> AimAction;
+
+	UPROPERTY(Transient)
 	TObjectPtr<UInputAction> ReloadAction;
 
 	UPROPERTY(Transient)
@@ -132,4 +137,5 @@ private:
 
 	bool bSprintHeld = false;
 	bool bFireHeld = false;
+	bool bAimHeld = false;
 };

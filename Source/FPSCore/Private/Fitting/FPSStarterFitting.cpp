@@ -1,5 +1,9 @@
 #include "Fitting/FPSStarterFitting.h"
 #include "Deployable/FPSDeployable.h"
+#include "Animation/AnimationAsset.h"
+#include "Engine/SkeletalMesh.h"
+
+const FName UFPSWeaponDef::MuzzleSocketName(TEXT("Muzzle"));
 
 UFPSWeaponDef::UFPSWeaponDef()
 {
@@ -35,6 +39,11 @@ UFPSStarterRifleDef::UFPSStarterRifleDef()
 	RoundsPerMinute = 600.f;
 	MagazineSize = 30;
 	MaxReserveAmmo = 120;
+
+	// Stand-in until each faction has its own weapons and arms: everyone's starter rifle looks like the Cinder one.
+	ArmsMesh = TSoftObjectPtr<USkeletalMesh>(FSoftObjectPath(TEXT("/Game/Characters/Arms/Cinder/SK_Cinder_Arms.SK_Cinder_Arms")));
+	ArmsHoldPose = TSoftObjectPtr<UAnimationAsset>(FSoftObjectPath(TEXT("/Game/Characters/Arms/Cinder/A_Cinder_Arms_RifleHold.A_Cinder_Arms_RifleHold")));
+	Mesh = TSoftObjectPtr<USkeletalMesh>(FSoftObjectPath(TEXT("/Game/Weapons/Cinder/Rifle/SK_Cinder_Rifle.SK_Cinder_Rifle")));
 }
 
 UFPSStarterEquipment::UFPSStarterEquipment()

@@ -45,6 +45,12 @@ void UFPSWeaponComponent::SetWeapon(UFPSWeaponDef* InWeapon)
 	ReserveAmmo = Weapon ? Weapon->MaxReserveAmmo : 0;
 	bReloading = false;
 	bTriggerHeld = false;
+	OnWeaponChanged.Broadcast();
+}
+
+void UFPSWeaponComponent::OnRep_Weapon()
+{
+	OnWeaponChanged.Broadcast();
 }
 
 void UFPSWeaponComponent::SetTriggerHeld(bool bHeld)
@@ -97,7 +103,9 @@ void UFPSWeaponComponent::FireShot()
 
 	const FVector Start = Pawn->GetPawnViewLocation();
 	const FVector Aim = Pawn->GetBaseAimRotation().Vector();
-	const FVector Direction = FMath::VRandCone(Aim, FMath::DegreesToRadians(Weapon->SpreadDegrees));
+	const AFPSCharacter* Aimer = Cast<AFPSCharacter>(Pawn);
+	const float Spread = Weapon->GetSpreadDegrees(Aimer && Aimer->IsAiming());
+	const FVector Direction = FMath::VRandCone(Aim, FMath::DegreesToRadians(Spread));
 	FVector End = Start + Direction * Weapon->Range;
 
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(FPSWeaponTrace), /*bTraceComplex*/ true, Pawn);
@@ -151,10 +159,15 @@ void UFPSWeaponComponent::MulticastShotFired_Implementation(FVector_NetQuantize 
 	}
 
 #if ENABLE_DRAW_DEBUG
-	// Placeholder tracer until there are real effects.
+	// Placeholder tracer until there are real effects. It leaves from the gun's muzzle when the gun has a model.
 	if (GetNetMode() != NM_DedicatedServer)
 	{
-		DrawDebugLine(GetWorld(), Start + FVector(0., 0., -15.), End, FColor::Orange, false, 0.08f, 0, 1.5f);
+		FVector TracerStart = Start + FVector(0., 0., -15.);
+		if (Shooter)
+		{
+			Shooter->GetMuzzleLocation(TracerStart);
+		}
+		DrawDebugLine(GetWorld(), TracerStart, End, FColor::Orange, false, 0.08f, 0, 1.5f);
 		DrawDebugPoint(GetWorld(), End, 8.f, FColor::Yellow, false, 0.4f);
 	}
 #endif

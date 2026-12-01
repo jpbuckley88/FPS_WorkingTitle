@@ -4,9 +4,10 @@
 namespace
 {
 	constexpr uint8 SprintFlag = FSavedMove_Character::FLAG_Custom_0;
+	constexpr uint8 AimFlag = FSavedMove_Character::FLAG_Custom_1;
 }
 
-/** A client move that also remembers the sprint key and the locomotion state it started from. */
+/** A client move that also remembers the sprint and aim keys and the locomotion state it started from. */
 class FFPSSavedMove : public FSavedMove_Character
 {
 public:
@@ -16,6 +17,7 @@ public:
 	{
 		Super::Clear();
 		bWantsToSprint = false;
+		bWantsToAim = false;
 		StartState = FFPSLocomotionState();
 	}
 
@@ -24,6 +26,7 @@ public:
 		if (const UFPSCharacterMovementComponent* Movement = Cast<UFPSCharacterMovementComponent>(Character->GetCharacterMovement()))
 		{
 			bWantsToSprint = Movement->bWantsToSprint;
+			bWantsToAim = Movement->bWantsToAim;
 		}
 		Super::SetMoveFor(Character, InDeltaTime, NewAccel, ClientData);
 	}
@@ -43,6 +46,10 @@ public:
 		if (bWantsToSprint)
 		{
 			Flags |= SprintFlag;
+		}
+		if (bWantsToAim)
+		{
+			Flags |= AimFlag;
 		}
 		return Flags;
 	}
@@ -73,6 +80,7 @@ public:
 
 private:
 	bool bWantsToSprint = false;
+	bool bWantsToAim = false;
 	FFPSLocomotionState StartState;
 };
 
@@ -145,6 +153,10 @@ float UFPSCharacterMovementComponent::GetMaxSpeed() const
 	{
 		return SprintSpeed;
 	}
+	if (IsAiming() && IsMovingOnGround())
+	{
+		return Super::GetMaxSpeed() * AimSpeedMultiplier;
+	}
 	return Super::GetMaxSpeed();
 }
 
@@ -173,8 +185,8 @@ void UFPSCharacterMovementComponent::UpdateCharacterStateBeforeMovement(float De
 		Locomotion.bSliding = true;
 	}
 
-	// A jump keeps the sprint going; it is still being paid for in the air.
-	Locomotion.bSprinting = bWantsToSprint && !Locomotion.bSliding && !bWantsToCrouch && !IsCrouching()
+	// A jump keeps the sprint going; it is still being paid for in the air. Raising the sights ends it.
+	Locomotion.bSprinting = bWantsToSprint && !bWantsToAim && !Locomotion.bSliding && !bWantsToCrouch && !IsCrouching()
 		&& (bOnGround || IsFalling()) && IsMovingForward() && Locomotion.Stamina.CanSprint();
 
 	if (Locomotion.bSprinting)
@@ -220,14 +232,17 @@ void UFPSCharacterMovementComponent::UpdateFromCompressedFlags(uint8 Flags)
 {
 	Super::UpdateFromCompressedFlags(Flags);
 	bWantsToSprint = (Flags & SprintFlag) != 0;
+	bWantsToAim = (Flags & AimFlag) != 0;
 }
 
 bool UFPSCharacterMovementComponent::ClientUpdatePositionAfterServerUpdate()
 {
-	// Replaying saved moves leaves the sprint key as the last replayed move had it.
+	// Replaying saved moves leaves the sprint and aim keys as the last replayed move had them.
 	const bool bSprintKey = bWantsToSprint;
+	const bool bAimKey = bWantsToAim;
 	const bool bResult = Super::ClientUpdatePositionAfterServerUpdate();
 	bWantsToSprint = bSprintKey;
+	bWantsToAim = bAimKey;
 	return bResult;
 }
 

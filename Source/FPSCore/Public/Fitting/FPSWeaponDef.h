@@ -1,8 +1,11 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "Fitting/FPSFittingTypes.h"
 #include "FPSWeaponDef.generated.h"
+
+class UAnimationAsset;
+class USkeletalMesh;
 
 /** A hitscan weapon module. */
 UCLASS(BlueprintType)
@@ -22,9 +25,24 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weapon", meta = (ClampMin = 0, Units = "cm"))
 	float Range = 20000.f;
 
-	/** Half-angle of the cone shots scatter in. */
+	/** Half-angle of the cone shots scatter in, fired from the hip. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weapon", meta = (ClampMin = 0, Units = "deg"))
 	float SpreadDegrees = 0.5f;
+
+	/** Aiming down the sights narrows the cone to this fraction of SpreadDegrees. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weapon|Aim", meta = (ClampMin = 0, ClampMax = 1))
+	float AimSpreadMultiplier = 0.3f;
+
+	/** The view's horizontal field of view when fully aimed. Lower zooms in more. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weapon|Aim", meta = (ClampMin = 10, ClampMax = 120, Units = "deg"))
+	float AimFieldOfView = 65.f;
+
+	/** How long it takes to bring the sights up or lower them. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weapon|Aim", meta = (ClampMin = 0.01, Units = "s"))
+	float AimSeconds = 0.2f;
+
+	/** The cone a shot scatters in, which depends on whether it was aimed. The server and any UI share this. */
+	float GetSpreadDegrees(bool bAiming) const { return bAiming ? SpreadDegrees * AimSpreadMultiplier : SpreadDegrees; }
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weapon", meta = (ClampMin = 1))
 	int32 MagazineSize = 30;
@@ -39,6 +57,40 @@ public:
 	/** Keeps firing while the trigger is held. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weapon")
 	bool bAutomatic = true;
+
+	/**
+	 * The gun's model, shown in the holder's hands and on their body for everyone else. Optional:
+	 * a weapon with no mesh, or whose mesh is missing, still works. Its root is the grip, with the
+	 * barrel along +X, and it has a Muzzle bone or socket.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weapon|Cosmetic")
+	TSoftObjectPtr<USkeletalMesh> Mesh;
+
+	/** Where the grip sits relative to the camera in first person. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weapon|Cosmetic", meta = (Units = "cm"))
+	FVector ViewOffset = FVector(32., 12., -18.);
+
+	/**
+	 * Where the grip sits relative to the camera when aiming: Y is zero and Z is minus the height
+	 * of the sight line above the grip, so the sights sit on the centre of the screen; X is how
+	 * far the grip is from the eye.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weapon|Cosmetic", meta = (Units = "cm"))
+	FVector AimViewOffset = FVector(25., 0., -13.4);
+
+	/**
+	 * The holder's arms in first person, with their root on the gun's root. Optional.
+	 * Stand-in: the arms will come from the faction once each faction has its own.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weapon|Cosmetic")
+	TSoftObjectPtr<USkeletalMesh> ArmsMesh;
+
+	/** The pose that puts the hands of ArmsMesh on this gun. It is made for that mesh's skeleton. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weapon|Cosmetic")
+	TSoftObjectPtr<UAnimationAsset> ArmsHoldPose;
+
+	/** The bone or socket on Mesh that tracers start from. */
+	static const FName MuzzleSocketName;
 
 	float GetFireInterval() const { return 60.f / FMath::Max(1.f, RoundsPerMinute); }
 };

@@ -6,6 +6,7 @@
 
 class UCameraComponent;
 class UStaticMeshComponent;
+class USkeletalMeshComponent;
 class UFPSHealthComponent;
 class UFPSWeaponComponent;
 class UFPSEquipmentComponent;
@@ -28,6 +29,7 @@ public:
 	/** Sprint, slide and stamina live on the movement component. */
 	UFUNCTION(BlueprintPure, Category = "Character")
 	UFPSCharacterMovementComponent* GetFPSMovement() const;
+	virtual void PostInitializeComponents() override;
 	virtual void PossessedBy(AController* NewController) override;
 	virtual void Tick(float DeltaSeconds) override;
 	virtual float TakeDamage(float DamageAmount, const FDamageEvent& DamageEvent, AController* EventInstigator, AActor* DamageCauser) override;
@@ -46,6 +48,21 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Character")
 	bool IsDead() const { return bDead; }
+
+	/** Sights up with a weapon in hand. Only meaningful on the server and the owning client. */
+	UFUNCTION(BlueprintPure, Category = "Character")
+	bool IsAiming() const;
+
+	/** How far the local player's sights have come up: 0 at the hip, 1 fully aimed. Cosmetic. */
+	UFUNCTION(BlueprintPure, Category = "Character")
+	float GetAimAlpha() const { return AimAlpha; }
+
+	/**
+	 * Where the held gun's muzzle is as this machine sees it: the first-person gun for the
+	 * local player, the one on the body for everyone else. False, leaving Out alone, when the
+	 * gun has no model.
+	 */
+	bool GetMuzzleLocation(FVector& Out) const;
 
 	/** Server only. Kills the character with no killer, at the usual cost of a death. */
 	void KillSelf();
@@ -79,11 +96,17 @@ protected:
 	/** Eases the camera to the height the current stance calls for. */
 	void TickCameraHeight(float DeltaSeconds);
 
+	/** Brings the local player's gun up to the eye and zooms the view as they aim. Purely cosmetic. */
+	void TickAim(float DeltaSeconds);
+
 	/** The footfall movement of the local player's view. Purely cosmetic; aim is unaffected. */
 	void TickHeadBob(float DeltaSeconds);
 
 	/** Sizes the placeholder body to the capsule, which crouching changes. */
 	void FitPlaceholderBody();
+
+	/** Shows the equipped weapon's model, or nothing if it has none. Cosmetic; never runs on a dedicated server. */
+	void RefreshWeaponMesh();
 
 	/** Camera height above the capsule centre during a slide, lower than a crouch. */
 	UPROPERTY(EditDefaultsOnly, Category = "Character", meta = (Units = "cm"))
@@ -128,6 +151,16 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Character|Head Bob", meta = (ClampMin = 1, Units = "cm"))
 	float StepLengthSprint = 125.f;
 
+	/** How much of the head bob is left when fully aimed, so the sights stay usable on the move. */
+	UPROPERTY(EditDefaultsOnly, Category = "Character|Head Bob", meta = (ClampMin = 0, ClampMax = 1))
+	float AimBobScale = 0.25f;
+
+	/** 0 at the hip, 1 fully aimed. */
+	float AimAlpha = 0.f;
+
+	/** The camera's field of view at the hip, which aiming zooms in from. */
+	float HipFieldOfView = 90.f;
+
 	/** Where in the stride the view is; pi per step. */
 	float BobPhase = 0.f;
 
@@ -146,6 +179,29 @@ protected:
 	/** Placeholder body so other players are visible until there is a real mesh. */
 	UPROPERTY(VisibleAnywhere, Category = "Character")
 	TObjectPtr<UStaticMeshComponent> PlaceholderBody;
+
+	/** The gun as its holder sees it, fixed to the camera. */
+	UPROPERTY(VisibleAnywhere, Category = "Character")
+	TObjectPtr<USkeletalMeshComponent> ViewWeaponMesh;
+
+	/** The holder's arms, fixed to the first-person gun and posed to hold it. */
+	UPROPERTY(VisibleAnywhere, Category = "Character")
+	TObjectPtr<USkeletalMeshComponent> ViewArmsMesh;
+
+	/** The gun as everyone else sees it, carried on the placeholder body. */
+	UPROPERTY(VisibleAnywhere, Category = "Character")
+	TObjectPtr<USkeletalMeshComponent> WorldWeaponMesh;
+
+	/** Where the world gun's grip sits relative to the capsule centre. */
+	UPROPERTY(EditDefaultsOnly, Category = "Character", meta = (Units = "cm"))
+	FVector WorldWeaponOffset = FVector(22., 16., 28.);
+
+	/**
+	 * First-person models are drawn shrunk towards the camera by this factor so they cannot
+	 * poke through walls. It does not change where they appear on screen.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category = "Character", meta = (ClampMin = 0.05, ClampMax = 1))
+	float FirstPersonScale = 0.5f;
 
 	UPROPERTY(VisibleAnywhere, Category = "Character")
 	TObjectPtr<UFPSHealthComponent> Health;

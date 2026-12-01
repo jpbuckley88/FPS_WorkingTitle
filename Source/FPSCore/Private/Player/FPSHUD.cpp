@@ -260,10 +260,14 @@ void AFPSHUD::DrawHUD()
 	// Crosshair.
 	const float CX = W * 0.5f;
 	const float CY = H * 0.5f;
-	DrawRect(FLinearColor::White, CX - 8.f, CY - 1.f, 6.f, 2.f);
-	DrawRect(FLinearColor::White, CX + 2.f, CY - 1.f, 6.f, 2.f);
-	DrawRect(FLinearColor::White, CX - 1.f, CY - 8.f, 2.f, 6.f);
-	DrawRect(FLinearColor::White, CX - 1.f, CY + 2.f, 2.f, 6.f);
+	// The gun's own sights take over once they are up.
+	if (Character->GetAimAlpha() < 0.5f)
+	{
+		DrawRect(FLinearColor::White, CX - 8.f, CY - 1.f, 6.f, 2.f);
+		DrawRect(FLinearColor::White, CX + 2.f, CY - 1.f, 6.f, 2.f);
+		DrawRect(FLinearColor::White, CX - 1.f, CY - 8.f, 2.f, 6.f);
+		DrawRect(FLinearColor::White, CX - 1.f, CY + 2.f, 2.f, 6.f);
+	}
 
 	// Shield over armour, bottom left.
 	const FFPSVitals& Vitals = Character->GetHealth()->GetVitals();

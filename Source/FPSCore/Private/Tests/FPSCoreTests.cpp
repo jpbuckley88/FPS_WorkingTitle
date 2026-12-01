@@ -9,6 +9,9 @@
 #include "Deployable/FPSDeployable.h"
 #include "Combat/FPSVitals.h"
 #include "Player/FPSStamina.h"
+#include "Fitting/FPSCatalog.h"
+#include "Engine/SkeletalMesh.h"
+#include "Animation/AnimationAsset.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -357,6 +360,61 @@ bool FFPSStaminaTest::RunTest(const FString& Parameters)
 
 	Stamina.Recover(60.f, Tuning);
 	TestEqual(TEXT("does not go above full"), Stamina.Fraction, 1.f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FFPSAimSpreadTest, "FPS.Combat.AimSpread",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FFPSAimSpreadTest::RunTest(const FString& Parameters)
+{
+	UFPSWeaponDef* Weapon = NewObject<UFPSWeaponDef>();
+	Weapon->SpreadDegrees = 2.f;
+	Weapon->AimSpreadMultiplier = 0.25f;
+	TestEqual(TEXT("Hip fire uses the full cone"), Weapon->GetSpreadDegrees(false), 2.f);
+	TestEqual(TEXT("Aimed fire narrows the cone"), Weapon->GetSpreadDegrees(true), 0.5f);
+	TestTrue(TEXT("By default aiming is tighter than the hip"), GetDefault<UFPSWeaponDef>()->GetSpreadDegrees(true) < GetDefault<UFPSWeaponDef>()->GetSpreadDegrees(false));
+	TestTrue(TEXT("By default aiming zooms in"), GetDefault<UFPSWeaponDef>()->AimFieldOfView < 90.f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FFPSWeaponMeshTest, "FPS.Fitting.WeaponMeshes",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FFPSWeaponMeshTest::RunTest(const FString& Parameters)
+{
+	// A weapon may have no model, but one it names must exist and have somewhere for tracers to start.
+	int32 WithMesh = 0;
+	for (UFPSModuleDef* Module : UFPSCatalog::Get().GetModules(EFPSSlotType::Primary))
+	{
+		const UFPSWeaponDef* Weapon = Cast<UFPSWeaponDef>(Module);
+		if (!Weapon || Weapon->Mesh.IsNull())
+		{
+			continue;
+		}
+		++WithMesh;
+		const FString Name = Weapon->DisplayName.ToString();
+		const USkeletalMesh* Mesh = Weapon->Mesh.LoadSynchronous();
+		if (TestNotNull(*FString::Printf(TEXT("%s: mesh loads"), *Name), Mesh))
+		{
+			const bool bHasMuzzle = Mesh->GetRefSkeleton().FindBoneIndex(UFPSWeaponDef::MuzzleSocketName) != INDEX_NONE
+				|| Mesh->FindSocket(UFPSWeaponDef::MuzzleSocketName) != nullptr;
+			TestTrue(*FString::Printf(TEXT("%s: has a muzzle"), *Name), bHasMuzzle);
+		}
+
+		// Arms are optional too, but they need their hold pose, and the pose must be for their skeleton.
+		if (!Weapon->ArmsMesh.IsNull())
+		{
+			const USkeletalMesh* Arms = Weapon->ArmsMesh.LoadSynchronous();
+			const UAnimationAsset* Pose = Weapon->ArmsHoldPose.LoadSynchronous();
+			TestNotNull(*FString::Printf(TEXT("%s: arms load"), *Name), Arms);
+			if (TestNotNull(*FString::Printf(TEXT("%s: arms hold pose loads"), *Name), Pose) && Arms)
+			{
+				TestTrue(*FString::Printf(TEXT("%s: hold pose fits the arms"), *Name), Pose->GetSkeleton() == Arms->GetSkeleton());
+			}
+		}
+	}
+	TestTrue(TEXT("the starter rifle has a model"), WithMesh > 0);
 	return true;
 }
 

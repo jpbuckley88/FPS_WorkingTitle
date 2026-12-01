@@ -28,8 +28,9 @@ struct FFPSMoveResponseDataContainer : public FCharacterMoveResponseDataContaine
  *
  * Sprinting needs forward movement and spends stamina; running dry stops the sprint until some
  * has come back. Crouching at a sprint drops into a slide, which carries the sprint's momentum
- * and bleeds it off against the ground. Sprint, slide and stamina are all client-predicted: the
- * sprint key travels in the move's flags, and both ends derive everything else from the moves.
+ * and bleeds it off against the ground. Aiming down the sights slows the jog and rules out a
+ * sprint. Sprint, slide, stamina and aiming are all client-predicted: the sprint and aim keys
+ * travel in the move's flags, and both ends derive everything else from the moves.
  */
 UCLASS()
 class FPSCORE_API UFPSCharacterMovementComponent : public UCharacterMovementComponent
@@ -42,8 +43,15 @@ public:
 	/** The sprint key. Sprinting itself also needs stamina, forward movement and footing. */
 	void SetWantsToSprint(bool bWants) { bWantsToSprint = bWants; }
 
+	/** The aim key. The server learns it from the client's moves, so it needs no call of its own. */
+	void SetWantsToAim(bool bWants) { bWantsToAim = bWants; }
+
 	UFUNCTION(BlueprintPure, Category = "Movement")
 	bool IsSprinting() const { return Locomotion.bSprinting; }
+
+	/** Sights up: the aim key is held and the player is not sliding. Only meaningful on the server and the owning client. */
+	UFUNCTION(BlueprintPure, Category = "Movement")
+	bool IsAiming() const { return bWantsToAim && !Locomotion.bSliding; }
 
 	UFUNCTION(BlueprintPure, Category = "Movement")
 	bool IsSliding() const { return Locomotion.bSliding; }
@@ -69,6 +77,10 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Movement|Sprint")
 	FFPSStaminaTuning StaminaTuning;
+
+	/** Ground speed while aiming, as a fraction of the usual speed for the stance. */
+	UPROPERTY(EditAnywhere, Category = "Movement|Aim", meta = (ClampMin = 0.1, ClampMax = 1))
+	float AimSpeedMultiplier = 0.6f;
 
 	/** A slide can only start at or above this speed, so it takes a real sprint to get one. */
 	UPROPERTY(EditAnywhere, Category = "Movement|Slide", meta = (ClampMin = 0, Units = "cm/s"))
@@ -99,6 +111,7 @@ private:
 
 	FFPSLocomotionState Locomotion;
 	bool bWantsToSprint = false;
+	bool bWantsToAim = false;
 
 	FFPSMoveResponseDataContainer MoveResponse;
 };

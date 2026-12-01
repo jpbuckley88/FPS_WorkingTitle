@@ -45,6 +45,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Weapon")
 	bool IsReloading() const { return bReloading; }
 
+	/** Fires on the server and on clients whenever a different weapon (or none) is equipped. */
+	FSimpleMulticastDelegate OnWeaponChanged;
+
 private:
 	void FireShot();
 	void FinishReload();
@@ -52,7 +55,10 @@ private:
 	UFUNCTION(NetMulticast, Unreliable)
 	void MulticastShotFired(FVector_NetQuantize Start, FVector_NetQuantize End);
 
-	UPROPERTY(Replicated)
+	UFUNCTION()
+	void OnRep_Weapon();
+
+	UPROPERTY(ReplicatedUsing = OnRep_Weapon)
 	TObjectPtr<UFPSWeaponDef> Weapon;
 
 	UPROPERTY(Replicated)

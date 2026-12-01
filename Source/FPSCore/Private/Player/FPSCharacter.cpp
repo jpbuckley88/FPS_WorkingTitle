@@ -12,7 +12,10 @@
 #include "Infrastructure/FPSInfrastructure.h"
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "Animation/AnimationAsset.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -30,6 +33,9 @@ AFPSCharacter::AFPSCharacter(const FObjectInitializer& ObjectInitializer)
 	Camera->SetupAttachment(GetCapsuleComponent());
 	Camera->SetRelativeLocation(FVector(0., 0., BaseEyeHeight));
 	Camera->bUsePawnControlRotation = true;
+	Camera->SetEnableFirstPersonScale(true);
+	Camera->SetFirstPersonScale(FirstPersonScale);
+	HipFieldOfView = Camera->FieldOfView;
 
 	PlaceholderBody = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("PlaceholderBody"));
 	PlaceholderBody->SetupAttachment(GetCapsuleComponent());
@@ -41,6 +47,26 @@ AFPSCharacter::AFPSCharacter(const FObjectInitializer& ObjectInitializer)
 	{
 		PlaceholderBody->SetStaticMesh(Cylinder.Object);
 	}
+
+	ViewWeaponMesh = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("ViewWeaponMesh"));
+	ViewWeaponMesh->SetupAttachment(Camera);
+	ViewWeaponMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	ViewWeaponMesh->SetOnlyOwnerSee(true);
+	ViewWeaponMesh->SetCastShadow(false);
+	ViewWeaponMesh->SetFirstPersonPrimitiveType(EFirstPersonPrimitiveType::FirstPerson);
+
+	ViewArmsMesh = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("ViewArmsMesh"));
+	ViewArmsMesh->SetupAttachment(ViewWeaponMesh);
+	ViewArmsMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	ViewArmsMesh->SetOnlyOwnerSee(true);
+	ViewArmsMesh->SetCastShadow(false);
+	ViewArmsMesh->SetFirstPersonPrimitiveType(EFirstPersonPrimitiveType::FirstPerson);
+
+	WorldWeaponMesh = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("WorldWeaponMesh"));
+	WorldWeaponMesh->SetupAttachment(GetCapsuleComponent());
+	WorldWeaponMesh->SetRelativeLocation(WorldWeaponOffset);
+	WorldWeaponMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	WorldWeaponMesh->SetOwnerNoSee(true);
 
 	// Weapon traces use the visibility channel; the capsule is the hit volume for now.
 	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
@@ -54,6 +80,71 @@ void AFPSCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLif
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(AFPSCharacter, bDead);
+}
+
+void AFPSCharacter::PostInitializeComponents()
+{
+	Super::PostInitializeComponents();
+	Weapon->OnWeaponChanged.AddUObject(this, &AFPSCharacter::RefreshWeaponMesh);
+	RefreshWeaponMesh();
+}
+
+void AFPSCharacter::RefreshWeaponMesh()
+{
+	if (GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+
+	const UFPSWeaponDef* Def = Weapon->GetWeapon();
+	USkeletalMesh* GunMesh = Def ? Def->Mesh.LoadSynchronous() : nullptr;
+	ViewWeaponMesh->SetSkeletalMesh(GunMesh);
+	WorldWeaponMesh->SetSkeletalMesh(GunMesh);
+	if (Def)
+	{
+		ViewWeaponMesh->SetRelativeLocation(Def->ViewOffset);
+	}
+
+	// The arms only make sense with the gun and the pose that puts their hands on it.
+	USkeletalMesh* ArmsMesh = GunMesh ? Def->ArmsMesh.LoadSynchronous() : nullptr;
+	UAnimationAsset* HoldPose = ArmsMesh ? Def->ArmsHoldPose.LoadSynchronous() : nullptr;
+	ViewArmsMesh->SetSkeletalMesh(HoldPose ? ArmsMesh : nullptr);
+	if (HoldPose)
+	{
+		ViewArmsMesh->PlayAnimation(HoldPose, /*bLooping*/ true);
+	}
+}
+
+bool AFPSCharacter::IsAiming() const
+{
+	const UFPSCharacterMovementComponent* Movement = GetFPSMovement();
+	return !bDead && Movement && Movement->IsAiming() && Weapon->GetWeapon() != nullptr;
+}
+
+void AFPSCharacter::TickAim(float DeltaSeconds)
+{
+	const UFPSWeaponDef* Def = Weapon->GetWeapon();
+	const float Seconds = Def ? Def->AimSeconds : 0.2f;
+	AimAlpha = FMath::FInterpConstantTo(AimAlpha, IsAiming() ? 1.f : 0.f, DeltaSeconds, 1.f / Seconds);
+
+	// Ease both ends so the gun settles into the eye instead of stopping dead.
+	const float Eased = FMath::SmoothStep(0.f, 1.f, AimAlpha);
+	Camera->SetFieldOfView(FMath::Lerp(HipFieldOfView, Def ? Def->AimFieldOfView : HipFieldOfView, Eased));
+	if (Def)
+	{
+		ViewWeaponMesh->SetRelativeLocation(FMath::Lerp(Def->ViewOffset, Def->AimViewOffset, Eased));
+	}
+}
+
+bool AFPSCharacter::GetMuzzleLocation(FVector& Out) const
+{
+	const USkeletalMeshComponent* Gun = IsLocallyControlled() ? ViewWeaponMesh : WorldWeaponMesh;
+	if (!Gun->GetSkeletalMeshAsset() || !Gun->DoesSocketExist(UFPSWeaponDef::MuzzleSocketName))
+	{
+		return false;
+	}
+	Out = Gun->GetSocketLocation(UFPSWeaponDef::MuzzleSocketName);
+	return true;
 }
 
 void AFPSCharacter::PossessedBy(AController* NewController)
@@ -274,8 +365,10 @@ void AFPSCharacter::TickHeadBob(float DeltaSeconds)
 		0.,
 		Sway * FMath::Lerp(BobRollJog, BobRollSprint, BobSprintBlend) * Scale);
 
+	// The gun is fixed to the camera, not to the bobbing view, so bob would swing the sights off the target.
+	const float Steady = FMath::Lerp(1.f, AimBobScale, AimAlpha);
 	Camera->ClearAdditiveOffset();
-	Camera->AddAdditiveOffset(FTransform(Tilt, Offset), 0.f);
+	Camera->AddAdditiveOffset(FTransform(Tilt * Steady, Offset * Steady), 0.f);
 }
 
 void AFPSCharacter::Tick(float DeltaSeconds)
@@ -287,6 +380,7 @@ void AFPSCharacter::Tick(float DeltaSeconds)
 		TickCameraHeight(DeltaSeconds);
 		if (IsLocallyControlled())
 		{
+			TickAim(DeltaSeconds);
 			TickHeadBob(DeltaSeconds);
 		}
 	}

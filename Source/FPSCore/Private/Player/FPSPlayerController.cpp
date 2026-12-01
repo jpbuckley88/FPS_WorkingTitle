@@ -16,6 +16,9 @@
 #include "InputMappingContext.h"
 #include "InputModifiers.h"
 
+// Holds the sights up with no key held, for looking at the aimed view in unattended runs.
+static TAutoConsoleVariable<int32> CVarForceAim(TEXT("fps.ForceAim"), 0, TEXT("1 keeps the local player aiming down the sights."));
+
 void AFPSPlayerController::BuildInput()
 {
 	if (MappingContext)
@@ -35,6 +38,7 @@ void AFPSPlayerController::BuildInput()
 	SprintAction = MakeAction(TEXT("IA_Sprint"), EInputActionValueType::Boolean);
 	CrouchAction = MakeAction(TEXT("IA_Crouch"), EInputActionValueType::Boolean);
 	FireAction = MakeAction(TEXT("IA_Fire"), EInputActionValueType::Boolean);
+	AimAction = MakeAction(TEXT("IA_Aim"), EInputActionValueType::Boolean);
 	ReloadAction = MakeAction(TEXT("IA_Reload"), EInputActionValueType::Boolean);
 	CommandAction = MakeAction(TEXT("IA_Command"), EInputActionValueType::Boolean);
 	EquipmentAction = MakeAction(TEXT("IA_Equipment"), EInputActionValueType::Boolean);
@@ -74,6 +78,7 @@ void AFPSPlayerController::BuildInput()
 	// Crouch is held. Pressing it at a sprint slides.
 	Context->MapKey(CrouchAction, EKeys::C);
 	Context->MapKey(FireAction, EKeys::LeftMouseButton);
+	Context->MapKey(AimAction, EKeys::RightMouseButton);
 	Context->MapKey(ReloadAction, EKeys::R);
 	Context->MapKey(CommandAction, EKeys::Q);
 	Context->MapKey(EquipmentAction, EKeys::F);
@@ -129,6 +134,9 @@ void AFPSPlayerController::SetupInputComponent()
 		Input->BindAction(FireAction, ETriggerEvent::Started, this, &AFPSPlayerController::FirePressed);
 		Input->BindAction(FireAction, ETriggerEvent::Completed, this, &AFPSPlayerController::FireReleased);
 		Input->BindAction(FireAction, ETriggerEvent::Canceled, this, &AFPSPlayerController::FireReleased);
+		Input->BindAction(AimAction, ETriggerEvent::Started, this, &AFPSPlayerController::AimPressed);
+		Input->BindAction(AimAction, ETriggerEvent::Completed, this, &AFPSPlayerController::AimReleased);
+		Input->BindAction(AimAction, ETriggerEvent::Canceled, this, &AFPSPlayerController::AimReleased);
 		Input->BindAction(ReloadAction, ETriggerEvent::Started, this, &AFPSPlayerController::ReloadPressed);
 		Input->BindAction(CommandAction, ETriggerEvent::Started, this, &AFPSPlayerController::CommandPressed);
 		Input->BindAction(NextCommandAction, ETriggerEvent::Started, this, &AFPSPlayerController::NextCommandPressed);
@@ -184,6 +192,16 @@ void AFPSPlayerController::SprintReleased()
 	bSprintHeld = false;
 }
 
+void AFPSPlayerController::AimPressed()
+{
+	bAimHeld = true;
+}
+
+void AFPSPlayerController::AimReleased()
+{
+	bAimHeld = false;
+}
+
 void AFPSPlayerController::CrouchPressed()
 {
 	if (ACharacter* ControlledCharacter = GetCharacter())
@@ -208,6 +226,7 @@ void AFPSPlayerController::UpdateSprint()
 	if (UFPSCharacterMovementComponent* Movement = ControlledCharacter ? ControlledCharacter->GetFPSMovement() : nullptr)
 	{
 		Movement->SetWantsToSprint(bSprintHeld && !bFireHeld);
+		Movement->SetWantsToAim(bAimHeld || CVarForceAim.GetValueOnGameThread() != 0);
 	}
 }
 
@@ -339,6 +358,7 @@ void AFPSPlayerController::MenuPressed()
 	{
 		// Let go of everything held: the releases will not reach the game.
 		FireReleased();
+		AimReleased();
 		EquipmentReleased();
 		SprintReleased();
 		CrouchReleased();
