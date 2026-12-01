@@ -4,7 +4,10 @@
 
 int32 FFPSLoadout::ConsumeCopy()
 {
-	Copies = FMath::Max(0, Copies - 1);
+	if (!HasUnlimitedCopies())
+	{
+		Copies = FMath::Max(0, Copies - 1);
+	}
 	return Copies;
 }
 
@@ -27,6 +30,20 @@ FFPSFittingStats UFPSFittingLibrary::GetFittingStats(const FFPSFitting& Fitting)
 		Stats.MaxArmor = FMath::Max(1.f, Stats.MaxArmor);
 	}
 	return Stats;
+}
+
+void UFPSFittingLibrary::GetFittingBudgetUse(const FFPSFitting& Fitting, int32& OutProcessor, int32& OutPower)
+{
+	OutProcessor = 0;
+	OutPower = 0;
+	for (const UFPSModuleDef* Module : Fitting.Modules)
+	{
+		if (Module)
+		{
+			OutProcessor += Module->ProcessorCost;
+			OutPower += Module->PowerCost;
+		}
+	}
 }
 
 UFPSWeaponDef* UFPSFittingLibrary::GetPrimaryWeapon(const FFPSFitting& Fitting)

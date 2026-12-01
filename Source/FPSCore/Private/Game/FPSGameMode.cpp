@@ -3,6 +3,9 @@
 #include "Game/FPSGameState.h"
 #include "Game/FPSPlayerState.h"
 #include "Game/FPSTeamState.h"
+#include "Game/FPSFactionDef.h"
+#include "Game/FPSMatchRules.h"
+#include "Game/FPSSpawnLibrary.h"
 #include "Command/FPSCommandAbilityDef.h"
 #include "Command/FPSCommandEffect.h"
 #include "Game/FPSObjective.h"
@@ -34,6 +37,7 @@ void AFPSGameMode::InitGame(const FString& MapName, const FString& Options, FStr
 	TeamSize = FMath::Clamp(UGameplayStatics::GetIntOption(Options, TEXT("TeamSize"), TeamSize), 1, 64);
 	MaxGearTier = FMath::Max(0, UGameplayStatics::GetIntOption(Options, TEXT("MaxTier"), MaxGearTier));
 	AttackingTeamId = UGameplayStatics::GetIntOption(Options, TEXT("Attackers"), AttackingTeamId);
+	bAutoDeploy = UGameplayStatics::GetIntOption(Options, TEXT("AutoDeploy"), bAutoDeploy ? 1 : 0) != 0;
 	if (GameSession)
 	{
 		GameSession->MaxPlayers = TeamSize * NumTeams;
@@ -51,13 +55,31 @@ void AFPSGameMode::InitGameState()
 		return;
 	}
 
+	FPSGameState->SetMatchRules(MaxGearTier, bAutoDeploy, MaxTeamImbalance);
+
+	TArray<const UFPSFactionDef*> TeamFactions;
+	for (const UFPSFactionDef* Faction : Factions)
+	{
+		if (Faction)
+		{
+			TeamFactions.Add(Faction);
+		}
+	}
+	if (TeamFactions.IsEmpty())
+	{
+		for (const UFPSFactionDef* Faction : UFPSBuiltInFactions::Get())
+		{
+			TeamFactions.Add(Faction);
+		}
+	}
+
 	const FFPSCommandStructure Structure = FFPSCommandStructure::ForTeamSize(TeamSize, SquadSize);
 	for (int32 Index = 0; Index < NumTeams; ++Index)
 	{
 		AFPSTeamState* Team = GetWorld()->SpawnActor<AFPSTeamState>();
 		const EFPSTeamRole TeamRole = !bAttackDefend ? EFPSTeamRole::None
 			: Index == AttackingTeamId ? EFPSTeamRole::Attacker : EFPSTeamRole::Defender;
-		Team->InitTeam(static_cast<uint8>(Index), Structure, TeamRole);
+		Team->InitTeam(static_cast<uint8>(Index), Structure, TeamRole, TeamFactions[Index % TeamFactions.Num()]);
 		Team->SetReserves(TeamSize * ReservesPerPlayer);
 		FPSGameState->AddTeam(Team);
 	}
@@ -79,14 +101,103 @@ void AFPSGameMode::InitGameState()
 
 void AFPSGameMode::HandleStartingNewPlayer_Implementation(APlayerController* NewPlayer)
 {
-	// Team first: the spawn point and the fitting both depend on it.
+	// Normally the player picks a faction and deploys from the menus, so they start with no
+	// team and no pawn. When auto-deploying, team first: the spawn point depends on it.
 	AFPSPlayerState* Player = NewPlayer ? NewPlayer->GetPlayerState<AFPSPlayerState>() : nullptr;
-	if (Player && Player->GetTeamId() == AFPSPlayerState::NoTeam && !AssignToTeam(Player))
+	if (bAutoDeploy && Player && Player->GetTeamId() == AFPSPlayerState::NoTeam && !AssignToTeam(Player))
 	{
 		UE_LOG(LogFPSCore, Warning, TEXT("No team has room for %s."), *Player->GetPlayerName());
 	}
 
 	Super::HandleStartingNewPlayer_Implementation(NewPlayer);
+}
+
+bool AFPSGameMode::PlayerCanRestart_Implementation(APlayerController* Player)
+{
+	// Without auto-deploy the only way in is RequestDeploy.
+	return bAutoDeploy && Super::PlayerCanRestart_Implementation(Player);
+}
+
+bool AFPSGameMode::RequestJoinTeam(APlayerController* Player, uint8 TeamId)
+{
+	AFPSPlayerState* PlayerState = Player ? Player->GetPlayerState<AFPSPlayerState>() : nullptr;
+	const AFPSGameState* FPSGameState = GetGameState<AFPSGameState>();
+	if (!PlayerState || !FPSGameState || HasMatchEnded())
+	{
+		return false;
+	}
+
+	const uint8 OldTeamId = PlayerState->GetTeamId();
+	const bool bSwitching = OldTeamId != AFPSPlayerState::NoTeam;
+	if (TeamId == AFPSPlayerState::NoTeam)
+	{
+		// Auto-assignment is for players who have no team yet.
+		if (bSwitching)
+		{
+			return false;
+		}
+		TeamId = FPSGameState->PickAutoTeam();
+	}
+
+	AFPSTeamState* NewTeam = FPSGameState->GetTeam(TeamId);
+	const float Now = GetWorld()->GetTimeSeconds();
+	if (!NewTeam || !FPSGameState->CanPlayerJoinTeam(PlayerState, TeamId)
+		|| (bSwitching && Now < PlayerState->GetNextTeamSwitchServerTime()))
+	{
+		return false;
+	}
+
+	if (bSwitching)
+	{
+		// Leaving a side while alive is a death like any other, so it cannot be used to dodge one.
+		if (AFPSCharacter* Character = Cast<AFPSCharacter>(Player->GetPawn()))
+		{
+			Character->KillSelf();
+			if (HasMatchEnded())
+			{
+				return false;
+			}
+		}
+		PlayerState->DestroyDeployables();
+		if (AFPSTeamState* OldTeam = FPSGameState->GetTeam(OldTeamId))
+		{
+			OldTeam->RemovePlayer(PlayerState);
+		}
+		PlayerState->SetNextTeamSwitchServerTime(Now + TeamSwitchCooldown);
+	}
+	return NewTeam->AddPlayer(PlayerState);
+}
+
+namespace
+{
+	/** Where a pawn stands when it spawns on a forward spawn point: lifted so it is not placed in the ground. */
+	FTransform GetForwardSpawnTransform(const AActor& Spot)
+	{
+		return FTransform(FRotator(0., Spot.GetActorRotation().Yaw, 0.), Spot.GetActorLocation() + FVector(0., 0., 100.));
+	}
+}
+
+bool AFPSGameMode::RequestDeploy(APlayerController* Player, AActor* SpawnPoint)
+{
+	const AFPSPlayerState* PlayerState = Player ? Player->GetPlayerState<AFPSPlayerState>() : nullptr;
+	if (!PlayerState || Player->IsPendingKillPending()
+		|| !FFPSSpawnRules::CanDeployNow(IsMatchInProgress(), PlayerState->GetTeamId() != AFPSPlayerState::NoTeam,
+			Player->GetPawn() != nullptr, GetWorld()->GetTimeSeconds(), PlayerState->GetNextDeployServerTime())
+		|| !FFPSSpawnLibrary::CanPlayerUse(PlayerState, SpawnPoint))
+	{
+		return false;
+	}
+
+	if (SpawnPoint)
+	{
+		RestartPlayerAtTransform(Player, GetForwardSpawnTransform(*SpawnPoint));
+	}
+	else
+	{
+		// Base: skips this class's RestartPlayer, which would pick a forward spawn for them.
+		Super::RestartPlayer(Player);
+	}
+	return Player->GetPawn() != nullptr;
 }
 
 void AFPSGameMode::Logout(AController* Exiting)
@@ -197,6 +308,13 @@ void AFPSGameMode::NotifyKilled(AController* Killer, AController* Victim)
 		return;
 	}
 
+	VictimState->SetNextDeployServerTime(GetWorld()->GetTimeSeconds() + RespawnDelay);
+	if (!bAutoDeploy)
+	{
+		// The player deploys from the deploy screen once the delay has passed.
+		return;
+	}
+
 	FTimerHandle Handle;
 	GetWorldTimerManager().SetTimer(Handle, FTimerDelegate::CreateWeakLambda(this,
 		[this, WeakVictim = TWeakObjectPtr<AController>(Victim)]()
@@ -250,10 +368,18 @@ void AFPSGameMode::RespawnTeamNow(uint8 TeamId)
 	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
 	{
 		APlayerController* Controller = It->Get();
-		const AFPSPlayerState* Player = Controller ? Controller->GetPlayerState<AFPSPlayerState>() : nullptr;
+		AFPSPlayerState* Player = Controller ? Controller->GetPlayerState<AFPSPlayerState>() : nullptr;
 		if (Player && Player->GetTeamId() == TeamId && !Controller->GetPawn())
 		{
-			RestartPlayer(Controller);
+			if (bAutoDeploy)
+			{
+				RestartPlayer(Controller);
+			}
+			else
+			{
+				// Each player still chooses where to deploy, but no longer has to wait.
+				Player->SetNextDeployServerTime(GetWorld()->GetTimeSeconds());
+			}
 		}
 	}
 }
@@ -297,8 +423,7 @@ bool AFPSGameMode::FindForwardSpawn(const AController* Player, FTransform& OutTr
 		return false;
 	}
 
-	// Lifted so the pawn is not placed in the ground.
-	OutTransform = FTransform(FRotator(0., Spot->GetActorRotation().Yaw, 0.), Spot->GetActorLocation() + FVector(0., 0., 100.));
+	OutTransform = GetForwardSpawnTransform(*Spot);
 	return true;
 }
 

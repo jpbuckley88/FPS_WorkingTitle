@@ -40,6 +40,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Character")
 	bool IsDead() const { return bDead; }
 
+	/** Server only. Kills the character with no killer, at the usual cost of a death. */
+	void KillSelf();
+
 	/** The owning player's team, or AFPSPlayerState::NoTeam. */
 	UFUNCTION(BlueprintPure, Category = "Character")
 	uint8 GetTeamId() const;

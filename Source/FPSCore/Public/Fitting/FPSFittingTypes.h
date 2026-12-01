@@ -126,7 +126,11 @@ struct FPSCORE_API FFPSLoadout
 	UPROPERTY(BlueprintReadOnly, Category = "Fitting")
 	int32 Copies = 0;
 
+	/** A copy count that deaths do not reduce. Used while there is no economy to buy copies with. */
+	static constexpr int32 UnlimitedCopies = MAX_int32;
+
 	bool HasCopies() const { return Fitting.Frame && Copies > 0; }
+	bool HasUnlimitedCopies() const { return Copies == UnlimitedCopies; }
 
 	/** Returns the number of copies left. */
 	int32 ConsumeCopy();
@@ -178,6 +182,10 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Fitting")
 	static FFPSFittingStats GetFittingStats(const FFPSFitting& Fitting);
+
+	/** How much of each budget the fitting's modules draw. Compare with the frame's capacities. */
+	UFUNCTION(BlueprintPure, Category = "Fitting")
+	static void GetFittingBudgetUse(const FFPSFitting& Fitting, int32& OutProcessor, int32& OutPower);
 
 	/** The weapon in the primary slot, if any. */
 	UFUNCTION(BlueprintPure, Category = "Fitting")

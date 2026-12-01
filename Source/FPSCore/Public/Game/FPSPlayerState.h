@@ -44,8 +44,20 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Fitting")
 	FText GetActiveFittingName() const;
 
-	/** Server only. Picks the next starter fitting; takes effect on the next spawn. */
-	void CycleStarterFitting();
+	/** Server only. Picks a starter fitting; takes effect on the next spawn. */
+	void SetStarterIndex(int32 Index);
+
+	/** Server time from which the player may deploy. In the past when they are free to. */
+	UFUNCTION(BlueprintPure, Category = "Match")
+	float GetNextDeployServerTime() const { return NextDeployServerTime; }
+
+	/** Server time from which the player may change faction again. */
+	UFUNCTION(BlueprintPure, Category = "Match")
+	float GetNextTeamSwitchServerTime() const { return NextTeamSwitchServerTime; }
+
+	/** Server only. */
+	void SetNextDeployServerTime(float Time);
+	void SetNextTeamSwitchServerTime(float Time);
 
 	/** Server only. Tracks a deployable this player placed and removes their oldest of that kind beyond MaxActive. */
 	void RegisterDeployable(AFPSDeployable* Deployable, int32 MaxActive);
@@ -81,6 +93,12 @@ private:
 
 	UPROPERTY(Replicated)
 	int32 StarterIndex = 0;
+
+	UPROPERTY(Replicated)
+	float NextDeployServerTime = 0.f;
+
+	UPROPERTY(Replicated)
+	float NextTeamSwitchServerTime = 0.f;
 
 	/** Oldest first. Server only. */
 	TArray<TWeakObjectPtr<AFPSDeployable>> Deployables;

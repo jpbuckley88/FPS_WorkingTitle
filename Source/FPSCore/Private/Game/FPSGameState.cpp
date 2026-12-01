@@ -1,5 +1,7 @@
 #include "Game/FPSGameState.h"
 #include "Game/FPSTeamState.h"
+#include "Game/FPSPlayerState.h"
+#include "Game/FPSMatchRules.h"
 #include "Command/FPSCommandAbilityDef.h"
 #include "Net/UnrealNetwork.h"
 
@@ -9,6 +11,62 @@ void AFPSGameState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLif
 	DOREPLIFETIME(AFPSGameState, Teams);
 	DOREPLIFETIME(AFPSGameState, CommandAbilities);
 	DOREPLIFETIME(AFPSGameState, WinningTeamId);
+	DOREPLIFETIME(AFPSGameState, MaxGearTier);
+	DOREPLIFETIME(AFPSGameState, bAutoDeploy);
+	DOREPLIFETIME(AFPSGameState, MaxTeamImbalance);
+}
+
+void AFPSGameState::SetMatchRules(int32 InMaxGearTier, bool bInAutoDeploy, int32 InMaxTeamImbalance)
+{
+	if (HasAuthority())
+	{
+		MaxGearTier = InMaxGearTier;
+		bAutoDeploy = bInAutoDeploy;
+		MaxTeamImbalance = InMaxTeamImbalance;
+	}
+}
+
+namespace
+{
+	/** Player counts in Teams order, and the team capacity. */
+	struct FTeamCounts
+	{
+		TArray<int32, TInlineAllocator<4>> Counts;
+		int32 Capacity = 0;
+
+		explicit FTeamCounts(const TArray<TObjectPtr<AFPSTeamState>>& Teams)
+		{
+			for (const AFPSTeamState* Team : Teams)
+			{
+				// A team that has not replicated yet counts as full, so nobody is sent to it.
+				Counts.Add(Team ? Team->GetNumPlayers() : MAX_int32);
+				Capacity = Team ? Team->GetRoster().Structure.GetTeamCapacity() : Capacity;
+			}
+		}
+	};
+
+	int32 FindTeamIndex(const TArray<TObjectPtr<AFPSTeamState>>& Teams, uint8 TeamId)
+	{
+		return Teams.IndexOfByPredicate([TeamId](const AFPSTeamState* Team) { return Team && Team->GetTeamId() == TeamId; });
+	}
+}
+
+bool AFPSGameState::CanPlayerJoinTeam(const AFPSPlayerState* Player, uint8 TeamId) const
+{
+	if (!Player)
+	{
+		return false;
+	}
+	const FTeamCounts Counts(Teams);
+	return FFPSTeamBalance::CanJoin(Counts.Counts, Counts.Capacity, FindTeamIndex(Teams, TeamId),
+		FindTeamIndex(Teams, Player->GetTeamId()), MaxTeamImbalance);
+}
+
+uint8 AFPSGameState::PickAutoTeam() const
+{
+	const FTeamCounts Counts(Teams);
+	const int32 Index = FFPSTeamBalance::PickAuto(Counts.Counts, Counts.Capacity);
+	return Teams.IsValidIndex(Index) && Teams[Index] ? Teams[Index]->GetTeamId() : AFPSPlayerState::NoTeam;
 }
 
 void AFPSGameState::AddTeam(AFPSTeamState* Team)

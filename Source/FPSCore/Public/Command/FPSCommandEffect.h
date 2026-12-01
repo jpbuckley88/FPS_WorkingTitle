@@ -205,6 +205,8 @@ class FPSCORE_API AFPSRallyPoint : public AFPSCommandEffect
 	GENERATED_BODY()
 
 public:
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+
 	int32 GetSquadIndex() const { return SquadIndex; }
 
 protected:
@@ -214,5 +216,7 @@ protected:
 	float Lifetime = 60.f;
 
 private:
+	/** Replicated so the deploy screen can offer it to the right squad. */
+	UPROPERTY(Replicated)
 	int32 SquadIndex = INDEX_NONE;
 };

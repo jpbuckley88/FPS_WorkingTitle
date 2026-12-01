@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/PlayerController.h"
 #include "Engine/NetSerialization.h"
+#include "Fitting/FPSCatalog.h"
 #include "FPSPlayerController.generated.h"
 
 class UInputAction;
@@ -28,9 +29,30 @@ public:
 	/** The ability the command key will use; null if the player has none. */
 	const UFPSCommandAbilityDef* GetSelectedCommandAbility() const;
 
-	/** Picks the next free starter fitting for the next spawn. Stands in for a loadout screen. */
+	virtual void PlayerTick(float DeltaTime) override;
+
+	/** Asks to join a team (a faction), or AFPSPlayerState::NoTeam to be auto-assigned. */
 	UFUNCTION(Server, Reliable)
-	void ServerCycleStarterFitting();
+	void ServerRequestTeam(uint8 TeamId);
+
+	/** Asks to move to another squad on the same team. */
+	UFUNCTION(Server, Reliable)
+	void ServerRequestSquad(int32 SquadIndex);
+
+	/** Picks one of the free starter fittings for the next spawn. */
+	UFUNCTION(Server, Reliable)
+	void ServerSelectStarter(int32 Index);
+
+	/**
+	 * Picks a fitting the player built, for the next spawn. The server looks the ids up in its
+	 * own catalogue and refuses a fitting that is invalid or above the match's gear-tier cap.
+	 */
+	UFUNCTION(Server, Reliable)
+	void ServerSelectFitting(const FFPSFittingSpec& Spec);
+
+	/** Asks to spawn at a rally point or spawn beacon, or at base if SpawnPoint is null. */
+	UFUNCTION(Server, Reliable)
+	void ServerRequestDeploy(AActor* SpawnPoint);
 
 	/** Asks the server to use a command ability at a world location. */
 	UFUNCTION(Server, Reliable)
@@ -55,7 +77,10 @@ private:
 	void EquipmentPressed();
 	void EquipmentReleased();
 	void NextEquipmentPressed();
-	void NextFittingPressed();
+	void MenuPressed();
+
+	/** Tells the menu subsystem which screen this player's situation calls for. Local players only. */
+	void UpdateMenu();
 
 	UPROPERTY(Transient)
 	TObjectPtr<UInputMappingContext> MappingContext;
@@ -85,10 +110,10 @@ private:
 	TObjectPtr<UInputAction> NextEquipmentAction;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UInputAction> NextFittingAction;
+	TObjectPtr<UInputAction> NextCommandAction;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UInputAction> NextCommandAction;
+	TObjectPtr<UInputAction> MenuAction;
 
 	int32 SelectedCommandIndex = 0;
 };

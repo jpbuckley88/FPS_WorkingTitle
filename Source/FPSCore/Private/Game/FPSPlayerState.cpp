@@ -11,6 +11,25 @@ void AFPSPlayerState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 	DOREPLIFETIME(AFPSPlayerState, Deaths);
 	DOREPLIFETIME(AFPSPlayerState, Loadout);
 	DOREPLIFETIME(AFPSPlayerState, StarterIndex);
+	DOREPLIFETIME(AFPSPlayerState, NextDeployServerTime);
+	DOREPLIFETIME(AFPSPlayerState, NextTeamSwitchServerTime);
+}
+
+void AFPSPlayerState::SetNextDeployServerTime(float Time)
+{
+	if (HasAuthority())
+	{
+		NextDeployServerTime = Time;
+		ForceNetUpdate();
+	}
+}
+
+void AFPSPlayerState::SetNextTeamSwitchServerTime(float Time)
+{
+	if (HasAuthority())
+	{
+		NextTeamSwitchServerTime = Time;
+	}
 }
 
 FFPSFitting AFPSPlayerState::GetActiveFitting() const
@@ -33,11 +52,11 @@ FText AFPSPlayerState::GetActiveFittingName() const
 	return Starters[StarterIndex % Starters.Num()].Name;
 }
 
-void AFPSPlayerState::CycleStarterFitting()
+void AFPSPlayerState::SetStarterIndex(int32 Index)
 {
 	if (HasAuthority())
 	{
-		StarterIndex = (StarterIndex + 1) % UFPSFittingLibrary::GetStarterFittings().Num();
+		StarterIndex = FMath::Clamp(Index, 0, UFPSFittingLibrary::GetStarterFittings().Num() - 1);
 	}
 }
 

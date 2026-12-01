@@ -65,15 +65,18 @@ void AFPSHUD::DrawHUD()
 		DrawText(FString::Printf(TEXT("Reserves  %s  vs  %s"), *Mine, *Theirs), FLinearColor::White, W * 0.5f - 110.f, 20.f, nullptr, TextScale);
 		if (const AFPSTeamState* MyTeam = GameState->GetTeam(Player->GetTeamId()))
 		{
-			if (MyTeam->GetRole() != EFPSTeamRole::None)
-			{
-				DrawText(MyTeam->GetRole() == EFPSTeamRole::Attacker ? TEXT("ATTACKING") : TEXT("DEFENDING"),
-					FLinearColor::White, W * 0.5f - 50.f, 46.f, nullptr, 1.2f);
-			}
+			const TCHAR* RoleText = MyTeam->GetRole() == EFPSTeamRole::Attacker ? TEXT("  ATTACKING")
+				: MyTeam->GetRole() == EFPSTeamRole::Defender ? TEXT("  DEFENDING") : TEXT("");
+			DrawText(MyTeam->GetDisplayName().ToString() + RoleText, MyTeam->GetColour(), W * 0.5f - 110.f, 46.f, nullptr, 1.2f);
 		}
-		DrawText(FString::Printf(TEXT("K %d   D %d   Fitting copies %d"), Player->GetKills(), Player->GetDeaths(), Player->GetLoadout().Copies),
+
+		// Starters and unlimited loadouts cost nothing to lose, so there is no count to show.
+		const FFPSLoadout& Loadout = Player->GetLoadout();
+		const FString Copies = Loadout.HasCopies() && !Loadout.HasUnlimitedCopies()
+			? FString::Printf(TEXT("   Fitting copies %d"), Loadout.Copies) : FString();
+		DrawText(FString::Printf(TEXT("K %d   D %d%s"), Player->GetKills(), Player->GetDeaths(), *Copies),
 			FLinearColor::White, 30.f, 20.f, nullptr, TextScale);
-		DrawText(FString::Printf(TEXT("[L] Next spawn: %s"), *Player->GetActiveFittingName().ToString()),
+		DrawText(FString::Printf(TEXT("Fitting: %s"), *Player->GetActiveFittingName().ToString()),
 			FLinearColor(0.6f, 0.6f, 0.6f), 30.f, 46.f, nullptr, 1.1f);
 
 		if (GameState->HasMatchEnded())
@@ -89,7 +92,8 @@ void AFPSHUD::DrawHUD()
 	const AFPSCharacter* Character = Cast<AFPSCharacter>(PlayerOwner->GetPawn());
 	if (!Character || Character->IsDead())
 	{
-		if (!GameState || !GameState->HasMatchEnded())
+		// Only when auto-deploying; otherwise the deploy screen is up and says so itself.
+		if (GameState && GameState->IsAutoDeploy() && !GameState->HasMatchEnded())
 		{
 			DrawText(TEXT("Awaiting redeployment"), FLinearColor::White, W * 0.5f - 120.f, H * 0.5f, nullptr, TextScale);
 		}

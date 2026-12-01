@@ -15,5 +15,12 @@ public class FPSCore : ModuleRules
 			"GameplayTags",
 			"NetCore"
 		});
+
+		// Menus are Slate widgets built in code. EngineSettings is for the project's name.
+		PrivateDependencyModuleNames.AddRange(new string[] {
+			"EngineSettings",
+			"Slate",
+			"SlateCore"
+		});
 	}
 }

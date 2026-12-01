@@ -21,15 +21,26 @@ The game takes mechanics from the genre but uses its own setting, names, faction
 - `Source/FPSCore/`: the single game module. Class prefix `FPS`. The module name is deliberately neutral so the game can be renamed.
   - `Command/`: hierarchy shape, team roster (pure data keyed by player id), command ability definitions
   - `Infrastructure/`: map structures and the world subsystem that tracks them
-  - `Fitting/`: frame and module definitions, fitting validation
+  - `Fitting/`: frame and module definitions, fitting validation, the gear catalogue (`UFPSCatalog`, stable ids for every frame and module) and the local profile save (`UFPSProfileSave`)
   - `Combat/`: shield/armour vitals (pure data), health component, weapon component (server-side hitscan, limited reserve ammo), equipment component
   - `Deployable/`: player-placed equipment (spawn beacon, ammo kit, repair kit, scanner)
   - `Player/`: character, player controller (input actions and key bindings built in code), canvas placeholder HUD
-  - `Game/`: game mode (teams, respawn, reserves, gear-tier cap), game state, team state, player state
+  - `Game/`: game mode (teams, deploy requests, reserves, gear-tier cap), game state, team state, player state, factions (`UFPSBuiltInFactions`), pure match rules shared by server and UI (`FFPSTeamBalance`, `FFPSSpawnRules`), the front-end game mode and travel URLs
+  - `UI/`: Slate menus, no assets. `UFPSMenuSubsystem` (per local player) shows one required screen plus a stack of overlays; `FPSMenuFlow::GetRequiredScreen` decides the required screen from replicated state. The screens are private `SFPS*` widgets styled by `FPSMenuStyle`
   - `Private/Tests/`: automation tests, all under the `FPS.` prefix
 - Blender sources belong outside `Content/` (e.g. `Art/`); export FBX/glTF into `Content/`.
 
-The game runs with no content assets: the starter fitting (`Fitting/FPSStarterFitting.h`) and the default command ability roster (`UFPSBuiltInAbilities`) are defined in code, and the pawn body, infrastructure body, tracers, explosions and HUD are placeholders. Command abilities are carried out by `AFPSCommandEffect` actors spawned by the team state; cooldowns are per leader. Attackers win by capturing every `AFPSObjective` on the map; either side loses by running out of reserves. Vacant platoon and company posts fill automatically from the leaders below (`FFPSTeamRoster::FillVacantPosts`). Two stand-ins exist until there are proper screens: the L key cycles the three free starter fittings for the next spawn (instead of a loadout screen), and players respawn at their squad's rally point, else their own spawn beacon, else a squad mate's, else base (instead of spawn selection). The test map is `/Game/Maps/TestRange`. Team spawns are `PlayerStart` actors tagged `Team0`, `Team1`, and so on.
+The game runs with no content assets: the starter fitting (`Fitting/FPSStarterFitting.h`) and the default command ability roster (`UFPSBuiltInAbilities`) are defined in code, and the pawn body, infrastructure body, tracers, explosions and HUD are placeholders. Command abilities are carried out by `AFPSCommandEffect` actors spawned by the team state; cooldowns are per leader. Attackers win by capturing every `AFPSObjective` on the map; either side loses by running out of reserves. Vacant platoon and company posts fill automatically from the leaders below (`FFPSTeamRoster::FillVacantPosts`). The test map is `/Game/Maps/TestRange`. Team spawns are `PlayerStart` actors tagged `Team0`, `Team1`, and so on.
+
+## Player flow
+
+Main menu, then host or join, faction select, deploy screen, play; dying returns to the deploy screen. Escape or F10 opens the pause menu (use F10 in PIE, where Escape stops the session).
+
+- **Front end**: the game boots into `/Engine/Maps/Entry` with `?game=Menu` (`AFPSMenuGameMode`), set in `Config/DefaultEngine.ini`; there is no menu map asset. Host and Join travel with `TRAVEL_Absolute`. Launching straight into a map (PIE, or a map on the command line) skips the front end.
+- **Factions are match sides**: each team is given a `UFPSFactionDef`, and choosing a faction chooses the team. The server refuses a join that would leave that side more than `MaxTeamImbalance` ahead. Changing faction while alive counts as a death and has a cooldown.
+- **Deploying**: nothing spawns until the player asks (`AFPSGameMode::RequestDeploy`), choosing base, their squad's rally point, or a spawn beacon owned by them or a squad mate. `?AutoDeploy=1` (or `bAutoDeploy` on the game mode) restores automatic team assignment and timed respawns with no menus, for quick or headless runs.
+- **Fittings**: the three starters plus fittings built in the editor screen and saved to the local profile. The client sends catalogue ids (`FFPSFittingSpec`); the server resolves and validates them itself. There is no economy yet, so everything is free and custom fittings have unlimited copies (`FFPSLoadout::UnlimitedCopies`).
+- Menu clients ask through Server RPCs on `AFPSPlayerController`; anything a screen greys out must be decided by the same pure rule the server enforces.
 
 ## Build and test
 

@@ -1,5 +1,6 @@
 #include "Game/FPSTeamState.h"
 #include "Game/FPSPlayerState.h"
+#include "Game/FPSFactionDef.h"
 #include "Command/FPSCommandAbilityDef.h"
 #include "Command/FPSCommandEffect.h"
 #include "GameFramework/Controller.h"
@@ -22,14 +23,26 @@ void AFPSTeamState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLif
 	DOREPLIFETIME(AFPSTeamState, Roster);
 	DOREPLIFETIME(AFPSTeamState, Reserves);
 	DOREPLIFETIME(AFPSTeamState, TeamRole);
+	DOREPLIFETIME(AFPSTeamState, Faction);
 	DOREPLIFETIME(AFPSTeamState, Cooldowns);
 }
 
-void AFPSTeamState::InitTeam(uint8 InTeamId, const FFPSCommandStructure& Structure, EFPSTeamRole InRole)
+void AFPSTeamState::InitTeam(uint8 InTeamId, const FFPSCommandStructure& Structure, EFPSTeamRole InRole, const UFPSFactionDef* InFaction)
 {
 	TeamId = InTeamId;
 	TeamRole = InRole;
+	Faction = InFaction;
 	Roster.Init(Structure);
+}
+
+FText AFPSTeamState::GetDisplayName() const
+{
+	return Faction ? Faction->DisplayName : FText::Format(INVTEXT("Team {0}"), FText::AsNumber(TeamId + 1));
+}
+
+FLinearColor AFPSTeamState::GetColour() const
+{
+	return Faction ? Faction->Colour : FLinearColor::White;
 }
 
 void AFPSTeamState::SetReserves(int32 InReserves)

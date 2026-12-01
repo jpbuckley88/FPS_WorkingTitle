@@ -309,6 +309,12 @@ void AFPSReinforcementWave::BeginPlay()
 	}
 }
 
+void AFPSRallyPoint::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME(AFPSRallyPoint, SquadIndex);
+}
+
 void AFPSRallyPoint::BeginPlay()
 {
 	Super::BeginPlay();

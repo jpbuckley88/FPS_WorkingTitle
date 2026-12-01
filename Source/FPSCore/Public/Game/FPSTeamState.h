@@ -10,6 +10,7 @@ class AFPSPlayerState;
 class APlayerState;
 class AController;
 class UFPSCommandAbilityDef;
+class UFPSFactionDef;
 
 /** Replicated state of one team: its roster and chain of command. */
 UCLASS()
@@ -23,7 +24,7 @@ public:
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
 	/** Server only. */
-	void InitTeam(uint8 InTeamId, const FFPSCommandStructure& Structure, EFPSTeamRole InRole);
+	void InitTeam(uint8 InTeamId, const FFPSCommandStructure& Structure, EFPSTeamRole InRole, const UFPSFactionDef* InFaction);
 	bool AddPlayer(AFPSPlayerState* Player);
 	void RemovePlayer(AFPSPlayerState* Player);
 	bool MovePlayerToSquad(AFPSPlayerState* Player, int32 SquadIndex);
@@ -36,6 +37,17 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Team")
 	EFPSTeamRole GetRole() const { return TeamRole; }
+
+	/** The faction this side fights as. May be null briefly on clients. */
+	UFUNCTION(BlueprintPure, Category = "Team")
+	const UFPSFactionDef* GetFaction() const { return Faction; }
+
+	/** The faction's name, or "Team N" if it has none. */
+	UFUNCTION(BlueprintPure, Category = "Team")
+	FText GetDisplayName() const;
+
+	UFUNCTION(BlueprintPure, Category = "Team")
+	FLinearColor GetColour() const;
 
 	UFUNCTION(BlueprintPure, Category = "Team")
 	int32 GetNumPlayers() const { return Roster.GetNumPlayers(); }
@@ -78,6 +90,9 @@ private:
 
 	UPROPERTY(Replicated)
 	EFPSTeamRole TeamRole = EFPSTeamRole::None;
+
+	UPROPERTY(Replicated)
+	TObjectPtr<const UFPSFactionDef> Faction;
 
 	UPROPERTY(Replicated)
 	int32 Reserves = 0;

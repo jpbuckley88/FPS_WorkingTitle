@@ -8,15 +8,16 @@
 class AFPSPlayerState;
 class AFPSObjective;
 class UFPSCommandAbilityDef;
+class UFPSFactionDef;
 
 /**
- * Base game mode: builds the teams and their chain of command for the match size, assigns
- * joining players, and runs the death/respawn loop. Each death costs the victim a copy of
- * their fitting and their team one reserve; a team with no reserves loses. In an attack/defend
- * match the attackers also win by capturing every AFPSObjective on the map.
+ * Base game mode: builds the teams and their chain of command for the match size, lets
+ * joining players choose a side and deploy, and runs the death/respawn loop. Each death costs
+ * the victim a copy of their fitting and their team one reserve; a team with no reserves
+ * loses. In an attack/defend match the attackers also win by capturing every AFPSObjective.
  *
  * Travel URL options: ?TeamSize=16|32|64, ?MaxTier=N (gear-tier cap for the bracket, 0 = none),
- * ?Attackers=N (which team attacks in an attack/defend match).
+ * ?Attackers=N (which team attacks in an attack/defend match), ?AutoDeploy=1 (no menus).
  */
 UCLASS()
 class FPSCORE_API AFPSGameMode : public AGameMode
@@ -33,6 +34,7 @@ public:
 	virtual AActor* ChoosePlayerStart_Implementation(AController* Player) override;
 	virtual bool ShouldSpawnAtStartSpot(AController* Player) override { return false; }
 	virtual void RestartPlayer(AController* NewPlayer) override;
+	virtual bool PlayerCanRestart_Implementation(APlayerController* Player) override;
 
 	/** Called by a pawn when it dies. Killer may be null (world damage) or the victim (suicide). */
 	virtual void NotifyKilled(AController* Killer, AController* Victim);
@@ -40,8 +42,21 @@ public:
 	/** Called by an objective when the attackers capture it. */
 	virtual void NotifyObjectiveCaptured(AFPSObjective* Objective);
 
-	/** Respawns every dead player on the team immediately. */
+	/** Lets every dead player on the team deploy immediately (and does it for them when auto-deploying). */
 	void RespawnTeamNow(uint8 TeamId);
+
+	/**
+	 * A player's request to join a team (choose a faction), or to switch to another.
+	 * AFPSPlayerState::NoTeam asks for auto-assignment. Refused if it breaks the balance rule
+	 * or the player switched too recently. Switching while alive costs a death.
+	 */
+	bool RequestJoinTeam(APlayerController* Player, uint8 TeamId);
+
+	/**
+	 * A player's request to spawn at a spawn point they chose (a rally point or beacon), or at
+	 * base if SpawnPoint is null. Refused if they are still waiting to respawn or may not use it.
+	 */
+	bool RequestDeploy(APlayerController* Player, AActor* SpawnPoint);
 
 	/**
 	 * Sets the fitting a player brings into the match. Rejected if the fitting is invalid or
@@ -53,8 +68,8 @@ public:
 protected:
 	/**
 	 * Finds a forward spawn for the player: their squad's rally point, then their own spawn
-	 * beacon, then a squad mate's. Returns false if they should spawn at base. This stands in
-	 * for a spawn-selection screen.
+	 * beacon, then a squad mate's. Returns false if they should spawn at base. Used when
+	 * auto-deploying; otherwise the player chooses on the deploy screen.
 	 */
 	bool FindForwardSpawn(const AController* Player, FTransform& OutTransform) const;
 
@@ -95,4 +110,23 @@ protected:
 	/** Highest gear tier allowed in this match. 0 = no cap. */
 	UPROPERTY(EditDefaultsOnly, Category = "Match", meta = (ClampMin = 0))
 	int32 MaxGearTier = 0;
+
+	/**
+	 * Skips the menus: players are put on the smallest team, respawn after RespawnDelay and
+	 * spawn at the best forward spawn. For quick tests and anything with no screen.
+	 */
+	UPROPERTY(Config, EditDefaultsOnly, Category = "Match")
+	bool bAutoDeploy = false;
+
+	/** A player may not join a team that would then be this many ahead of the smallest. 0 = no limit. */
+	UPROPERTY(EditDefaultsOnly, Category = "Teams", meta = (ClampMin = 0))
+	int32 MaxTeamImbalance = 2;
+
+	/** Time a player must wait between changes of faction. */
+	UPROPERTY(EditDefaultsOnly, Category = "Teams", meta = (ClampMin = 0, Units = "s"))
+	float TeamSwitchCooldown = 30.f;
+
+	/** The faction of each team, in team order, repeating if there are more teams. Empty = the built-in defaults. */
+	UPROPERTY(EditDefaultsOnly, Category = "Teams")
+	TArray<TObjectPtr<UFPSFactionDef>> Factions;
 };

@@ -1,9 +1,11 @@
 #include "Player/FPSPlayerController.h"
 #include "Player/FPSCharacter.h"
 #include "Command/FPSCommandAbilityDef.h"
+#include "Game/FPSGameMode.h"
 #include "Game/FPSGameState.h"
 #include "Game/FPSPlayerState.h"
 #include "Game/FPSTeamState.h"
+#include "UI/FPSMenuSubsystem.h"
 #include "Engine/World.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
@@ -34,8 +36,8 @@ void AFPSPlayerController::BuildInput()
 	CommandAction = MakeAction(TEXT("IA_Command"), EInputActionValueType::Boolean);
 	EquipmentAction = MakeAction(TEXT("IA_Equipment"), EInputActionValueType::Boolean);
 	NextEquipmentAction = MakeAction(TEXT("IA_NextEquipment"), EInputActionValueType::Boolean);
-	NextFittingAction = MakeAction(TEXT("IA_NextFitting"), EInputActionValueType::Boolean);
 	NextCommandAction = MakeAction(TEXT("IA_NextCommand"), EInputActionValueType::Boolean);
+	MenuAction = MakeAction(TEXT("IA_Menu"), EInputActionValueType::Boolean);
 
 	MappingContext = NewObject<UInputMappingContext>(this, TEXT("IMC_Default"));
 	UInputMappingContext* Context = MappingContext;
@@ -70,8 +72,12 @@ void AFPSPlayerController::BuildInput()
 	Context->MapKey(CommandAction, EKeys::Q);
 	Context->MapKey(EquipmentAction, EKeys::F);
 	Context->MapKey(NextEquipmentAction, EKeys::X);
-	Context->MapKey(NextFittingAction, EKeys::L);
 	Context->MapKey(NextCommandAction, EKeys::E);
+
+	// F10 as well as Escape, because Escape stops play-in-editor before the game sees it.
+	// While a menu is up input is UI-only and the menu handles the same two keys itself.
+	Context->MapKey(MenuAction, EKeys::Escape);
+	Context->MapKey(MenuAction, EKeys::F10);
 }
 
 void AFPSPlayerController::AddMappingContext()
@@ -118,7 +124,7 @@ void AFPSPlayerController::SetupInputComponent()
 		Input->BindAction(EquipmentAction, ETriggerEvent::Completed, this, &AFPSPlayerController::EquipmentReleased);
 		Input->BindAction(EquipmentAction, ETriggerEvent::Canceled, this, &AFPSPlayerController::EquipmentReleased);
 		Input->BindAction(NextEquipmentAction, ETriggerEvent::Started, this, &AFPSPlayerController::NextEquipmentPressed);
-		Input->BindAction(NextFittingAction, ETriggerEvent::Started, this, &AFPSPlayerController::NextFittingPressed);
+		Input->BindAction(MenuAction, ETriggerEvent::Started, this, &AFPSPlayerController::MenuPressed);
 	}
 }
 
@@ -275,15 +281,94 @@ void AFPSPlayerController::NextEquipmentPressed()
 	}
 }
 
-void AFPSPlayerController::NextFittingPressed()
+void AFPSPlayerController::MenuPressed()
 {
-	ServerCycleStarterFitting();
+	const ULocalPlayer* LocalPlayer = GetLocalPlayer();
+	if (UFPSMenuSubsystem* Menu = LocalPlayer ? LocalPlayer->GetSubsystem<UFPSMenuSubsystem>() : nullptr)
+	{
+		// Let go of the trigger and the equipment key: their release will not reach the game.
+		FireReleased();
+		EquipmentReleased();
+		Menu->ToggleMenu();
+	}
 }
 
-void AFPSPlayerController::ServerCycleStarterFitting_Implementation()
+void AFPSPlayerController::ServerRequestSquad_Implementation(int32 SquadIndex)
+{
+	const AFPSGameState* GameState = GetWorld()->GetGameState<AFPSGameState>();
+	AFPSPlayerState* FPSPlayer = GetPlayerState<AFPSPlayerState>();
+	if (AFPSTeamState* Team = GameState && FPSPlayer ? GameState->GetTeam(FPSPlayer->GetTeamId()) : nullptr)
+	{
+		Team->MovePlayerToSquad(FPSPlayer, SquadIndex);
+	}
+}
+
+void AFPSPlayerController::PlayerTick(float DeltaTime)
+{
+	Super::PlayerTick(DeltaTime);
+	UpdateMenu();
+}
+
+void AFPSPlayerController::UpdateMenu()
+{
+	const ULocalPlayer* LocalPlayer = GetLocalPlayer();
+	UFPSMenuSubsystem* Menu = LocalPlayer ? LocalPlayer->GetSubsystem<UFPSMenuSubsystem>() : nullptr;
+	if (!Menu)
+	{
+		return;
+	}
+
+	const AFPSGameState* GameState = GetWorld()->GetGameState<AFPSGameState>();
+	const AFPSPlayerState* FPSPlayer = GetPlayerState<AFPSPlayerState>();
+
+	FFPSMenuFlowState State;
+	State.bReady = GameState && FPSPlayer;
+	if (State.bReady)
+	{
+		State.bAutoDeploy = GameState->IsAutoDeploy();
+		State.bHasTeam = FPSPlayer->GetTeamId() != AFPSPlayerState::NoTeam;
+		State.bHasPawn = GetPawn() != nullptr;
+		State.bMatchEnded = GameState->HasMatchEnded();
+	}
+	Menu->SetRequiredScreen(FPSMenuFlow::GetRequiredScreen(State));
+}
+
+void AFPSPlayerController::ServerRequestTeam_Implementation(uint8 TeamId)
+{
+	if (AFPSGameMode* GameMode = GetWorld()->GetAuthGameMode<AFPSGameMode>())
+	{
+		GameMode->RequestJoinTeam(this, TeamId);
+	}
+}
+
+void AFPSPlayerController::ServerSelectStarter_Implementation(int32 Index)
 {
 	if (AFPSPlayerState* FPSPlayer = GetPlayerState<AFPSPlayerState>())
 	{
-		FPSPlayer->CycleStarterFitting();
+		// A starter replaces whatever loadout was chosen before.
+		FPSPlayer->SetLoadout(FFPSLoadout());
+		FPSPlayer->SetStarterIndex(Index);
+	}
+}
+
+void AFPSPlayerController::ServerSelectFitting_Implementation(const FFPSFittingSpec& Spec)
+{
+	// More modules than any frame has slots for is not a fitting; do not look them all up.
+	constexpr int32 MaxModules = 32;
+	AFPSGameMode* GameMode = GetWorld()->GetAuthGameMode<AFPSGameMode>();
+	AFPSPlayerState* FPSPlayer = GetPlayerState<AFPSPlayerState>();
+	FFPSFitting Fitting;
+	if (GameMode && FPSPlayer && Spec.ModuleIds.Num() <= MaxModules && UFPSCatalog::Get().ResolveSpec(Spec, Fitting))
+	{
+		// No economy yet, so a fitting costs nothing to lose.
+		GameMode->EquipLoadout(FPSPlayer, Fitting, FFPSLoadout::UnlimitedCopies);
+	}
+}
+
+void AFPSPlayerController::ServerRequestDeploy_Implementation(AActor* SpawnPoint)
+{
+	if (AFPSGameMode* GameMode = GetWorld()->GetAuthGameMode<AFPSGameMode>())
+	{
+		GameMode->RequestDeploy(this, SpawnPoint);
 	}
 }

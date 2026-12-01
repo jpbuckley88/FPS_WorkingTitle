@@ -99,6 +99,14 @@ float AFPSCharacter::TakeDamage(float DamageAmount, const FDamageEvent& DamageEv
 	return Taken;
 }
 
+void AFPSCharacter::KillSelf()
+{
+	if (HasAuthority())
+	{
+		Die(nullptr);
+	}
+}
+
 void AFPSCharacter::Die(AController* Killer)
 {
 	if (bDead)
