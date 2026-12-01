@@ -64,6 +64,13 @@ public:
 	/** Server only. Spends one reserve and returns how many are left. */
 	int32 ConsumeReserve();
 
+	/** Points earned from control points, in the modes that score them. */
+	UFUNCTION(BlueprintPure, Category = "Team")
+	int32 GetScore() const { return Score; }
+
+	/** Server only. */
+	void AddScore(int32 Points);
+
 	UFUNCTION(BlueprintPure, Category = "Command")
 	bool HasCommandAuthority(const APlayerState* Player, EFPSCommandTier Tier) const;
 
@@ -96,6 +103,9 @@ private:
 
 	UPROPERTY(Replicated)
 	int32 Reserves = 0;
+
+	UPROPERTY(Replicated)
+	int32 Score = 0;
 
 	UPROPERTY(Replicated)
 	FFPSCommandCooldowns Cooldowns;

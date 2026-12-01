@@ -25,7 +25,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Command")
 	EFPSCommandTier RequiredTier = EFPSCommandTier::Squad;
 
-	/** Restricts the ability to attackers or defenders. None = both sides. */
+	/** Restricts the ability to attackers or defenders in an attack/defend match. None = both sides. Ignored in symmetric modes. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Command")
 	EFPSTeamRole RequiredRole = EFPSTeamRole::None;
 

@@ -14,6 +14,17 @@ void AFPSGameState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLif
 	DOREPLIFETIME(AFPSGameState, MaxGearTier);
 	DOREPLIFETIME(AFPSGameState, bAutoDeploy);
 	DOREPLIFETIME(AFPSGameState, MaxTeamImbalance);
+	DOREPLIFETIME(AFPSGameState, MatchMode);
+	DOREPLIFETIME(AFPSGameState, ScoreLimit);
+}
+
+void AFPSGameState::SetMatchMode(EFPSMatchMode InMode, int32 InScoreLimit)
+{
+	if (HasAuthority())
+	{
+		MatchMode = InMode;
+		ScoreLimit = FFPSMatchModes::UsesScore(InMode) ? FMath::Max(1, InScoreLimit) : 0;
+	}
 }
 
 void AFPSGameState::SetMatchRules(int32 InMaxGearTier, bool bInAutoDeploy, int32 InMaxTeamImbalance)

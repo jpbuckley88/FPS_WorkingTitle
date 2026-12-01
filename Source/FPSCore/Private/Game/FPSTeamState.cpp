@@ -22,6 +22,7 @@ void AFPSTeamState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLif
 	DOREPLIFETIME(AFPSTeamState, TeamId);
 	DOREPLIFETIME(AFPSTeamState, Roster);
 	DOREPLIFETIME(AFPSTeamState, Reserves);
+	DOREPLIFETIME(AFPSTeamState, Score);
 	DOREPLIFETIME(AFPSTeamState, TeamRole);
 	DOREPLIFETIME(AFPSTeamState, Faction);
 	DOREPLIFETIME(AFPSTeamState, Cooldowns);
@@ -60,6 +61,14 @@ int32 AFPSTeamState::ConsumeReserve()
 		Reserves = FMath::Max(0, Reserves - 1);
 	}
 	return Reserves;
+}
+
+void AFPSTeamState::AddScore(int32 Points)
+{
+	if (HasAuthority())
+	{
+		Score = FMath::Max(0, Score + Points);
+	}
 }
 
 bool AFPSTeamState::AddPlayer(AFPSPlayerState* Player)
@@ -145,7 +154,8 @@ EFPSCommandAbilityStatus AFPSTeamState::GetCommandAbilityStatus(const APlayerSta
 	{
 		return EFPSCommandAbilityStatus::NoAuthority;
 	}
-	if (Ability->RequiredRole != EFPSTeamRole::None && Ability->RequiredRole != TeamRole)
+	// Sides only exist in attack/defend; in a symmetric match both teams have the whole roster.
+	if (TeamRole != EFPSTeamRole::None && Ability->RequiredRole != EFPSTeamRole::None && Ability->RequiredRole != TeamRole)
 	{
 		return EFPSCommandAbilityStatus::WrongRole;
 	}

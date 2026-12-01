@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/GameMode.h"
 #include "Fitting/FPSFittingTypes.h"
+#include "Game/FPSMatchMode.h"
 #include "FPSGameMode.generated.h"
 
 class AFPSPlayerState;
@@ -14,10 +15,15 @@ class UFPSFactionDef;
  * Base game mode: builds the teams and their chain of command for the match size, lets
  * joining players choose a side and deploy, and runs the death/respawn loop. Each death costs
  * the victim a copy of their fitting and their team one reserve; a team with no reserves
- * loses. In an attack/defend match the attackers also win by capturing every AFPSObjective.
+ * loses.
  *
- * Travel URL options: ?TeamSize=16|32|64, ?MaxTier=N (gear-tier cap for the bracket, 0 = none),
- * ?Attackers=N (which team attacks in an attack/defend match), ?AutoDeploy=1 (no menus).
+ * The match size decides the mode (FFPSMatchModes::ForTeamSize): 16 a side is team deathmatch,
+ * 32 king of the hill, 64 domination. In the two control-point modes a team also wins by
+ * reaching the score limit. Attack/defend is not tied to a size and is only played on request.
+ *
+ * Travel URL options: ?TeamSize=16|32|64, ?Mode=TDM|KOTH|Domination|AttackDefend (overrides the
+ * mode for the size), ?MaxTier=N (gear-tier cap for the bracket, 0 = none), ?Attackers=N (which
+ * team attacks in an attack/defend match), ?AutoDeploy=1 (no menus).
  */
 UCLASS()
 class FPSCORE_API AFPSGameMode : public AGameMode
@@ -29,6 +35,7 @@ public:
 
 	virtual void InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage) override;
 	virtual void InitGameState() override;
+	virtual void StartPlay() override;
 	virtual void HandleStartingNewPlayer_Implementation(APlayerController* NewPlayer) override;
 	virtual void Logout(AController* Exiting) override;
 	virtual AActor* ChoosePlayerStart_Implementation(AController* Player) override;
@@ -39,7 +46,7 @@ public:
 	/** Called by a pawn when it dies. Killer may be null (world damage) or the victim (suicide). */
 	virtual void NotifyKilled(AController* Killer, AController* Victim);
 
-	/** Called by an objective when the attackers capture it. */
+	/** Called by an objective when it changes hands. */
 	virtual void NotifyObjectiveCaptured(AFPSObjective* Objective);
 
 	/** Lets every dead player on the team deploy immediately (and does it for them when auto-deploying). */
@@ -79,6 +86,17 @@ protected:
 	/** Puts the player on the team with the fewest players. Returns false if every team is full. */
 	bool AssignToTeam(AFPSPlayerState* Player);
 
+	/** Switches the map's objectives on or off to suit the mode. */
+	void SetUpObjectives();
+
+	/** Once a second: a point to each team for every objective scoring for it, then the win check. */
+	void AwardScore();
+
+	/** Chosen in InitGame from the match size or the ?Mode= option. */
+	EFPSMatchMode MatchMode = EFPSMatchMode::TeamDeathmatch;
+
+	FTimerHandle ScoreTimer;
+
 	/** Players per side. */
 	UPROPERTY(EditDefaultsOnly, Category = "Teams", meta = (ClampMin = 1, ClampMax = 64))
 	int32 TeamSize = 16;
@@ -89,12 +107,17 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Teams", meta = (ClampMin = 1))
 	int32 SquadSize = 8;
 
-	/** Attack/defend match: one team attacks, the rest defend, and some abilities belong to one side only. */
-	UPROPERTY(EditDefaultsOnly, Category = "Teams")
-	bool bAttackDefend = true;
-
-	UPROPERTY(EditDefaultsOnly, Category = "Teams", meta = (EditCondition = "bAttackDefend", ClampMin = 0))
+	/** Attack/defend only: this team attacks, the rest defend, and some abilities belong to one side only. */
+	UPROPERTY(EditDefaultsOnly, Category = "Teams", meta = (ClampMin = 0))
 	int32 AttackingTeamId = 0;
+
+	/** King of the hill: seconds a team must hold the hill in total to win. */
+	UPROPERTY(EditDefaultsOnly, Category = "Match", meta = (ClampMin = 1))
+	int32 KingOfTheHillScoreLimit = 240;
+
+	/** Domination: points to win. Each control point is worth one a second to its owner. */
+	UPROPERTY(EditDefaultsOnly, Category = "Match", meta = (ClampMin = 1))
+	int32 DominationScoreLimit = 600;
 
 	/** Each team starts with TeamSize x this many reserves, so match length is similar at every size. */
 	UPROPERTY(EditDefaultsOnly, Category = "Match", meta = (ClampMin = 1))

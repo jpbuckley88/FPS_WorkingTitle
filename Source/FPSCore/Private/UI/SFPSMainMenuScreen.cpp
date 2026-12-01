@@ -1,6 +1,7 @@
 #include "SFPSMainMenuScreen.h"
 #include "FPSMenuStyle.h"
 #include "Fitting/FPSProfileSave.h"
+#include "Game/FPSMatchMode.h"
 #include "GeneralProjectSettings.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SEditableTextBox.h"
@@ -50,6 +51,14 @@ void SFPSMainMenuScreen::Construct(const FArguments& InArgs)
 				+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 8.f, 0.f, 0.f)
 				[
 					Sizes
+				]
+				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 8.f, 0.f, 0.f)
+				[
+					// Each match size has its own mode.
+					FPSMenuStyle::Text(TAttribute<FText>::CreateLambda([this]()
+					{
+						return FFPSMatchModes::GetDisplayName(FFPSMatchModes::ForTeamSize(TeamSize));
+					}), FPSMenuStyle::MutedColour)
 				]
 				+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 8.f, 0.f, 0.f)
 				[

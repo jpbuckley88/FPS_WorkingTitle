@@ -32,8 +32,19 @@ void AFPSObjective::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLif
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(AFPSObjective, ObjectiveName);
-	DOREPLIFETIME(AFPSObjective, Progress);
+	DOREPLIFETIME(AFPSObjective, Capture);
 	DOREPLIFETIME(AFPSObjective, bCaptured);
+	DOREPLIFETIME(AFPSObjective, bActive);
+}
+
+void AFPSObjective::SetActive(bool bInActive)
+{
+	if (HasAuthority())
+	{
+		bActive = bInActive;
+		SetActorHiddenInGame(!bInActive);
+		ForceNetUpdate();
+	}
 }
 
 void AFPSObjective::Tick(float DeltaSeconds)
@@ -42,13 +53,20 @@ void AFPSObjective::Tick(float DeltaSeconds)
 
 	AFPSGameMode* GameMode = HasAuthority() ? GetWorld()->GetAuthGameMode<AFPSGameMode>() : nullptr;
 	const AFPSGameState* GameState = GetWorld()->GetGameState<AFPSGameState>();
-	if (bCaptured || !GameMode || !GameState || !GameMode->IsMatchInProgress())
+	ScoringTeamId = FFPSCaptureState::NoTeam;
+	if (!bActive || bCaptured || !GameMode || !GameState || !GameMode->IsMatchInProgress())
 	{
 		return;
 	}
 
-	int32 Attackers = 0;
-	int32 Defenders = 0;
+	// In attack/defend only the attackers capture; everyone else on the point just holds them off.
+	const EFPSMatchMode Mode = GameState->GetMatchMode();
+	const bool bAttackDefend = Mode == EFPSMatchMode::AttackDefend;
+
+	uint8 PresentTeamId = FFPSCaptureState::NoTeam;
+	int32 NumPresent = 0;
+	bool bContested = false;
+	bool bBlocked = false;
 	for (TActorIterator<AFPSCharacter> It(GetWorld()); It; ++It)
 	{
 		if (It->IsDead() || FVector::DistSquared(It->GetActorLocation(), GetActorLocation()) > FMath::Square(CaptureRadius))
@@ -56,31 +74,43 @@ void AFPSObjective::Tick(float DeltaSeconds)
 			continue;
 		}
 		const AFPSTeamState* Team = GameState->GetTeam(It->GetTeamId());
-		if (Team && Team->GetRole() == EFPSTeamRole::Attacker)
+		if (!Team)
 		{
-			++Attackers;
+			continue;
 		}
-		else if (Team && Team->GetRole() == EFPSTeamRole::Defender)
+		if (bAttackDefend && Team->GetRole() != EFPSTeamRole::Attacker)
 		{
-			++Defenders;
+			bBlocked = true;
+		}
+		else if (PresentTeamId == FFPSCaptureState::NoTeam || PresentTeamId == Team->GetTeamId())
+		{
+			PresentTeamId = Team->GetTeamId();
+			++NumPresent;
+		}
+		else
+		{
+			bContested = true;
 		}
 	}
+	bContested |= bBlocked && NumPresent > 0;
 
-	// Attackers alone make progress, a contested point holds, an empty point slowly resets.
-	if (Attackers > 0 && Defenders == 0)
+	if (Capture.Advance(bContested ? FFPSCaptureState::NoTeam : PresentTeamId, NumPresent, bContested, DeltaSeconds, CaptureSeconds, MaxCapturers))
 	{
-		Progress += DeltaSeconds * FMath::Min(Attackers, MaxCapturers) / CaptureSeconds;
-	}
-	else if (Attackers == 0)
-	{
-		Progress -= DeltaSeconds / CaptureSeconds;
-	}
-	Progress = FMath::Clamp(Progress, 0.f, 1.f);
-
-	if (Progress >= 1.f)
-	{
-		bCaptured = true;
 		ForceNetUpdate();
+		if (bAttackDefend)
+		{
+			bCaptured = true;
+		}
 		GameMode->NotifyObjectiveCaptured(this);
+	}
+
+	if (Mode == EFPSMatchMode::Domination)
+	{
+		ScoringTeamId = Capture.OwnerTeamId;
+	}
+	else if (Mode == EFPSMatchMode::KingOfTheHill && !bContested && PresentTeamId == Capture.OwnerTeamId)
+	{
+		// Holding the hill means being on it.
+		ScoringTeamId = Capture.OwnerTeamId;
 	}
 }

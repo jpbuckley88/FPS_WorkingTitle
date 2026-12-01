@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/GameState.h"
+#include "Game/FPSMatchMode.h"
 #include "FPSGameState.generated.h"
 
 class AFPSPlayerState;
@@ -40,6 +41,16 @@ public:
 	/** Server only. */
 	void SetMatchRules(int32 InMaxGearTier, bool bInAutoDeploy, int32 InMaxTeamImbalance);
 
+	/** Server only. */
+	void SetMatchMode(EFPSMatchMode InMode, int32 InScoreLimit);
+
+	UFUNCTION(BlueprintPure, Category = "Match")
+	EFPSMatchMode GetMatchMode() const { return MatchMode; }
+
+	/** Score a team needs to win, in the modes that score control points. 0 otherwise. */
+	UFUNCTION(BlueprintPure, Category = "Match")
+	int32 GetScoreLimit() const { return ScoreLimit; }
+
 	/** Highest gear tier allowed in this match. 0 = no cap. */
 	UFUNCTION(BlueprintPure, Category = "Match")
 	int32 GetMaxGearTier() const { return MaxGearTier; }
@@ -58,6 +69,12 @@ public:
 	uint8 PickAutoTeam() const;
 
 private:
+	UPROPERTY(Replicated)
+	EFPSMatchMode MatchMode = EFPSMatchMode::TeamDeathmatch;
+
+	UPROPERTY(Replicated)
+	int32 ScoreLimit = 0;
+
 	UPROPERTY(Replicated)
 	int32 MaxGearTier = 0;
 

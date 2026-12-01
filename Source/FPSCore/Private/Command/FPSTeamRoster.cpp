@@ -157,7 +157,8 @@ bool FFPSTeamRoster::SetPlatoonLeader(int32 PlatoonIndex, int32 PlayerId)
 
 bool FFPSTeamRoster::SetCompanyLeader(int32 PlayerId)
 {
-	if (PlayerId != INDEX_NONE && FindSquadOf(PlayerId) == INDEX_NONE)
+	// A team with no company post cannot be given a commander.
+	if (PlayerId != INDEX_NONE && (FindSquadOf(PlayerId) == INDEX_NONE || Structure.GetHighestTier() != EFPSCommandTier::Company))
 	{
 		return false;
 	}
@@ -195,7 +196,8 @@ bool FFPSTeamRoster::HasAuthorityAt(int32 PlayerId, EFPSCommandTier Tier) const
 	{
 		return true;
 	}
-	if (Structure.bTopLeaderInheritsHigherTiers)
+	// The commander's abilities are never passed down; without a commander nobody has them.
+	if (Structure.bTopLeaderInheritsHigherTiers && Tier != EFPSCommandTier::Company)
 	{
 		const EFPSCommandTier Top = Structure.GetHighestTier();
 		return Tier > Top && HoldsPost(PlayerId, Top);

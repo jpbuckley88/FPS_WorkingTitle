@@ -23,6 +23,9 @@ private:
 	 */
 	void DrawMinimap();
 
+	/** Friendly, enemy or neutral, by who holds it. */
+	FLinearColor GetObjectiveColour(const class AFPSObjective& Objective) const;
+
 	/** World distance from the centre to the edge of the minimap. */
 	UPROPERTY(EditDefaultsOnly, Category = "Minimap", meta = (ClampMin = 100, Units = "cm"))
 	float MinimapRange = 6000.f;

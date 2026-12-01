@@ -30,12 +30,14 @@ bool FFPSCommandStructureTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("32: platoons"), S32.PlatoonsPerCompany, 2);
 	TestEqual(TEXT("32: squads per platoon"), S32.SquadsPerPlatoon, 2);
 	TestEqual(TEXT("32: capacity"), S32.GetTeamCapacity(), 32);
-	TestEqual(TEXT("32: highest tier"), S32.GetHighestTier(), EFPSCommandTier::Company);
+	TestFalse(TEXT("32: no company leader"), S32.bHasCompanyLeader);
+	TestEqual(TEXT("32: highest tier"), S32.GetHighestTier(), EFPSCommandTier::Platoon);
 
 	const FFPSCommandStructure S64 = FFPSCommandStructure::ForTeamSize(64);
 	TestEqual(TEXT("64: platoons"), S64.PlatoonsPerCompany, 2);
 	TestEqual(TEXT("64: squads per platoon"), S64.SquadsPerPlatoon, 4);
 	TestEqual(TEXT("64: capacity"), S64.GetTeamCapacity(), 64);
+	TestTrue(TEXT("64: company leader"), S64.bHasCompanyLeader);
 	TestEqual(TEXT("64: highest tier"), S64.GetHighestTier(), EFPSCommandTier::Company);
 	return true;
 }
@@ -45,9 +47,11 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FFPSTeamRosterTest, "FPS.Command.Roster",
 
 bool FFPSTeamRosterTest::RunTest(const FString& Parameters)
 {
-	// 32 players: 2 platoons x 2 squads x 8. Player ids 100..131.
+	// 2 platoons x 2 squads x 8 under a company leader. Player ids 100..131.
+	FFPSCommandStructure WithCompany = FFPSCommandStructure::ForTeamSize(32);
+	WithCompany.bHasCompanyLeader = true;
 	FFPSTeamRoster Roster;
-	Roster.Init(FFPSCommandStructure::ForTeamSize(32));
+	Roster.Init(WithCompany);
 
 	int32 Squad = INDEX_NONE;
 	for (int32 Id = 100; Id < 132; ++Id)
@@ -85,7 +89,7 @@ bool FFPSTeamRosterTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("remove company leader"), Roster.RemovePlayer(101));
 	TestEqual(TEXT("company post vacated"), Roster.CompanyLeaderId, static_cast<int32>(INDEX_NONE));
 
-	// 16 players: no company post, so the platoon leader wields company abilities.
+	// 16 players: no commander, so nobody has the company abilities.
 	FFPSTeamRoster Small;
 	Small.Init(FFPSCommandStructure::ForTeamSize(16));
 	for (int32 Id = 0; Id < 16; ++Id)
@@ -93,12 +97,27 @@ bool FFPSTeamRosterTest::RunTest(const FString& Parameters)
 		Small.AddPlayer(Id, Squad);
 	}
 	TestTrue(TEXT("16: platoon leader appointed"), Small.SetPlatoonLeader(0, 3));
-	TestTrue(TEXT("16: platoon leader inherits company"), Small.HasAuthorityAt(3, EFPSCommandTier::Company));
-	TestFalse(TEXT("16: squad leader does not inherit company"), Small.HasAuthorityAt(8, EFPSCommandTier::Company));
+	TestTrue(TEXT("16: platoon authority"), Small.HasAuthorityAt(3, EFPSCommandTier::Platoon));
+	TestFalse(TEXT("16: platoon leader has no company authority"), Small.HasAuthorityAt(3, EFPSCommandTier::Company));
+	TestFalse(TEXT("16: squad leader has no company authority"), Small.HasAuthorityAt(8, EFPSCommandTier::Company));
+
+	// 32 players: two platoons and no commander.
+	FFPSTeamRoster Medium;
+	Medium.Init(FFPSCommandStructure::ForTeamSize(32));
+	for (int32 Id = 0; Id < 32; ++Id)
+	{
+		Medium.AddPlayer(Id, Squad);
+	}
+	TestTrue(TEXT("32: posts fill"), Medium.FillVacantPosts());
+	TestEqual(TEXT("32: nobody is made commander"), Medium.CompanyLeaderId, static_cast<int32>(INDEX_NONE));
+	TestFalse(TEXT("32: a commander cannot be appointed"), Medium.SetCompanyLeader(0));
+	TestTrue(TEXT("32: platoon leaders keep platoon authority"), Medium.HasAuthorityAt(16, EFPSCommandTier::Platoon));
+	TestFalse(TEXT("32: first platoon leader has no company authority"), Medium.HasAuthorityAt(0, EFPSCommandTier::Company));
+	TestFalse(TEXT("32: second platoon leader has no company authority"), Medium.HasAuthorityAt(16, EFPSCommandTier::Company));
 
 	// Vacant posts fill themselves from the leaders below; explicit appointments stay.
 	FFPSTeamRoster Auto;
-	Auto.Init(FFPSCommandStructure::ForTeamSize(32));
+	Auto.Init(WithCompany);
 	TestFalse(TEXT("nothing to fill on an empty team"), Auto.FillVacantPosts());
 	Auto.AddPlayer(1, Squad);
 	TestTrue(TEXT("first player fills the posts"), Auto.FillVacantPosts());
@@ -118,8 +137,14 @@ bool FFPSTeamRosterTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("company post refills when its holder leaves"), Auto.FillVacantPosts());
 	TestEqual(TEXT("company passes to the first platoon leader"), Auto.CompanyLeaderId, 5);
 
-	Small.Structure.bTopLeaderInheritsHigherTiers = false;
-	TestFalse(TEXT("16: inheritance can be switched off"), Small.HasAuthorityAt(3, EFPSCommandTier::Company));
+	// A single squad has no platoon leader, so its squad leader wields the platoon tier, and only that.
+	FFPSTeamRoster Tiny;
+	Tiny.Init(FFPSCommandStructure::ForTeamSize(8));
+	Tiny.AddPlayer(1, Squad);
+	TestTrue(TEXT("8: squad leader inherits platoon"), Tiny.HasAuthorityAt(1, EFPSCommandTier::Platoon));
+	TestFalse(TEXT("8: but never company"), Tiny.HasAuthorityAt(1, EFPSCommandTier::Company));
+	Tiny.Structure.bTopLeaderInheritsHigherTiers = false;
+	TestFalse(TEXT("8: inheritance can be switched off"), Tiny.HasAuthorityAt(1, EFPSCommandTier::Platoon));
 	return true;
 }
 

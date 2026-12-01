@@ -2,11 +2,11 @@
 
 EFPSCommandTier FFPSCommandStructure::GetHighestTier() const
 {
-	if (PlatoonsPerCompany > 1)
+	if (bHasCompanyLeader && PlatoonsPerCompany > 1)
 	{
 		return EFPSCommandTier::Company;
 	}
-	if (SquadsPerPlatoon > 1)
+	if (SquadsPerPlatoon > 1 || PlatoonsPerCompany > 1)
 	{
 		return EFPSCommandTier::Platoon;
 	}
@@ -19,6 +19,7 @@ FFPSCommandStructure FFPSCommandStructure::ForTeamSize(int32 TeamSize, int32 InS
 	Result.SquadSize = FMath::Max(1, InSquadSize);
 
 	const int32 NumSquads = FMath::Max(1, FMath::DivideAndRoundUp(TeamSize, Result.SquadSize));
+	Result.bHasCompanyLeader = NumSquads > 4;
 	if (NumSquads <= 2)
 	{
 		Result.PlatoonsPerCompany = 1;

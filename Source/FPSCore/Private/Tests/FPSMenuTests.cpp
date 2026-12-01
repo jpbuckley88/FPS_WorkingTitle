@@ -4,6 +4,7 @@
 #include "Fitting/FPSProfileSave.h"
 #include "Game/FPSFactionDef.h"
 #include "Kismet/GameplayStatics.h"
+#include "Game/FPSMatchMode.h"
 #include "Game/FPSMatchRules.h"
 #include "Game/FPSTravel.h"
 #include "UI/FPSMenuTypes.h"
@@ -41,6 +42,76 @@ bool FFPSTeamBalanceTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("auto: tie goes to the first"), FFPSTeamBalance::PickAuto({ 2, 2 }, 16), 0);
 	TestEqual(TEXT("auto: skips a full team"), FFPSTeamBalance::PickAuto({ 16, 16, 5 }, 16), 2);
 	TestEqual(TEXT("auto: all full"), FFPSTeamBalance::PickAuto({ 16, 16 }, 16), None);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FFPSMatchModesTest, "FPS.Match.Modes",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FFPSMatchModesTest::RunTest(const FString& Parameters)
+{
+	TestEqual(TEXT("16 a side"), FFPSMatchModes::ForTeamSize(16), EFPSMatchMode::TeamDeathmatch);
+	TestEqual(TEXT("32 a side"), FFPSMatchModes::ForTeamSize(32), EFPSMatchMode::KingOfTheHill);
+	TestEqual(TEXT("64 a side"), FFPSMatchModes::ForTeamSize(64), EFPSMatchMode::Domination);
+	TestEqual(TEXT("a small test match"), FFPSMatchModes::ForTeamSize(1), EFPSMatchMode::TeamDeathmatch);
+
+	EFPSMatchMode Mode = EFPSMatchMode::TeamDeathmatch;
+	TestTrue(TEXT("parse koth"), FFPSMatchModes::Parse(TEXT("koth"), Mode));
+	TestEqual(TEXT("koth"), Mode, EFPSMatchMode::KingOfTheHill);
+	TestTrue(TEXT("parse attack/defend"), FFPSMatchModes::Parse(TEXT("AttackDefend"), Mode));
+	TestEqual(TEXT("attack/defend"), Mode, EFPSMatchMode::AttackDefend);
+	TestFalse(TEXT("parse nonsense"), FFPSMatchModes::Parse(TEXT("ctf"), Mode));
+	TestEqual(TEXT("a failed parse leaves the mode alone"), Mode, EFPSMatchMode::AttackDefend);
+
+	TestFalse(TEXT("tdm has no score"), FFPSMatchModes::UsesScore(EFPSMatchMode::TeamDeathmatch));
+	TestFalse(TEXT("tdm has no objectives"), FFPSMatchModes::UsesObjectives(EFPSMatchMode::TeamDeathmatch));
+	TestTrue(TEXT("koth scores"), FFPSMatchModes::UsesScore(EFPSMatchMode::KingOfTheHill));
+	TestTrue(TEXT("domination scores"), FFPSMatchModes::UsesScore(EFPSMatchMode::Domination));
+	TestFalse(TEXT("attack/defend has no score"), FFPSMatchModes::UsesScore(EFPSMatchMode::AttackDefend));
+	TestTrue(TEXT("attack/defend has objectives"), FFPSMatchModes::UsesObjectives(EFPSMatchMode::AttackDefend));
+
+	TestEqual(TEXT("nobody at the limit"), FFPSMatchModes::FindScoreWinner({ 99, 50 }, 100), INDEX_NONE);
+	TestEqual(TEXT("first to the limit"), FFPSMatchModes::FindScoreWinner({ 50, 100 }, 100), 1);
+	TestEqual(TEXT("level at the limit plays on"), FFPSMatchModes::FindScoreWinner({ 100, 100 }, 100), INDEX_NONE);
+	TestEqual(TEXT("then the leader wins"), FFPSMatchModes::FindScoreWinner({ 101, 100 }, 100), 0);
+	TestEqual(TEXT("no teams"), FFPSMatchModes::FindScoreWinner({}, 100), INDEX_NONE);
+
+	TestEqual(TEXT("hill: no objectives"), FFPSMatchModes::PickHill({}), INDEX_NONE);
+	TestEqual(TEXT("hill: the middle of three"), FFPSMatchModes::PickHill({ FVector(0., 0., 0.), FVector(5000., 0., 0.), FVector(10000., 0., 0.) }), 1);
+	TestEqual(TEXT("hill: a tie goes to the first"), FFPSMatchModes::PickHill({ FVector(0., 0., 0.), FVector(5000., 0., 0.) }), 0);
+
+	// One player takes 10 seconds; extra players help up to the cap.
+	const uint8 NoTeam = FFPSCaptureState::NoTeam;
+	FFPSCaptureState Point;
+	TestFalse(TEXT("half way"), Point.Advance(0, 1, false, 5.f, 10.f, 3));
+	TestEqual(TEXT("still neutral"), Point.OwnerTeamId, NoTeam);
+	TestEqual(TEXT("team 0 is capturing"), Point.CapturingTeamId, static_cast<uint8>(0));
+	TestEqual(TEXT("progress"), Point.Progress, 0.5f);
+
+	TestFalse(TEXT("contested freezes"), Point.Advance(NoTeam, 0, true, 5.f, 10.f, 3));
+	TestEqual(TEXT("frozen progress"), Point.Progress, 0.5f);
+
+	TestFalse(TEXT("the other side undoes it first"), Point.Advance(1, 1, false, 2.f, 10.f, 3));
+	TestEqual(TEXT("worn down"), Point.Progress, 0.3f, 0.001f);
+	TestEqual(TEXT("still team 0's progress"), Point.CapturingTeamId, static_cast<uint8>(0));
+	TestFalse(TEXT("down to nothing"), Point.Advance(1, 1, false, 5.f, 10.f, 3));
+	TestEqual(TEXT("now team 1's capture"), Point.CapturingTeamId, static_cast<uint8>(1));
+
+	TestTrue(TEXT("five players count as three"), Point.Advance(1, 5, false, 4.f, 10.f, 3));
+	TestEqual(TEXT("team 1 owns it"), Point.OwnerTeamId, static_cast<uint8>(1));
+	TestEqual(TEXT("progress starts again"), Point.Progress, 0.f);
+
+	TestFalse(TEXT("the owner standing on it does nothing"), Point.Advance(1, 3, false, 60.f, 10.f, 3));
+	TestEqual(TEXT("still team 1's"), Point.OwnerTeamId, static_cast<uint8>(1));
+
+	Point.Advance(0, 1, false, 5.f, 10.f, 3);
+	TestFalse(TEXT("an empty point loses progress"), Point.Advance(NoTeam, 0, false, 2.f, 10.f, 3));
+	TestEqual(TEXT("decayed"), Point.Progress, 0.3f, 0.001f);
+	TestFalse(TEXT("the owner clears it"), Point.Advance(1, 1, false, 10.f, 10.f, 3));
+	TestEqual(TEXT("nobody is capturing"), Point.CapturingTeamId, NoTeam);
+
+	TestTrue(TEXT("and it can be retaken"), Point.Advance(0, 1, false, 10.f, 10.f, 3));
+	TestEqual(TEXT("team 0 owns it"), Point.OwnerTeamId, static_cast<uint8>(0));
 	return true;
 }
 

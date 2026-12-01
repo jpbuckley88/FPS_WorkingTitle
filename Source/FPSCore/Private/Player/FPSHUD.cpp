@@ -27,6 +27,20 @@ void AFPSHUD::DrawBar(float X, float Y, float Width, float Height, float Fractio
 	DrawRect(Color, X, Y, Width * FMath::Clamp(Fraction, 0.f, 1.f), Height);
 }
 
+FLinearColor AFPSHUD::GetObjectiveColour(const AFPSObjective& Objective) const
+{
+	const AFPSPlayerState* Player = PlayerOwner ? PlayerOwner->GetPlayerState<AFPSPlayerState>() : nullptr;
+	if (Objective.IsCaptured())
+	{
+		return FLinearColor(0.6f, 0.6f, 0.6f);
+	}
+	if (Objective.GetOwnerTeamId() == AFPSPlayerState::NoTeam || !Player)
+	{
+		return FLinearColor::Yellow;
+	}
+	return Objective.GetOwnerTeamId() == Player->GetTeamId() ? FLinearColor(0.3f, 0.7f, 1.f) : FLinearColor(1.f, 0.3f, 0.25f);
+}
+
 void AFPSHUD::DrawHUD()
 {
 	Super::DrawHUD();
@@ -69,6 +83,27 @@ void AFPSHUD::DrawHUD()
 				: MyTeam->GetRole() == EFPSTeamRole::Defender ? TEXT("  DEFENDING") : TEXT("");
 			DrawText(MyTeam->GetDisplayName().ToString() + RoleText, MyTeam->GetColour(), W * 0.5f - 110.f, 46.f, nullptr, 1.2f);
 		}
+
+		// The mode, and the race to the score limit in the modes that have one.
+		FString ModeLine = FFPSMatchModes::GetDisplayName(GameState->GetMatchMode()).ToString();
+		if (FFPSMatchModes::UsesScore(GameState->GetMatchMode()))
+		{
+			FString MyScore = TEXT("-");
+			FString TheirScore;
+			for (const AFPSTeamState* Team : GameState->GetTeams())
+			{
+				if (Team && Team->GetTeamId() == Player->GetTeamId())
+				{
+					MyScore = FString::FromInt(Team->GetScore());
+				}
+				else if (Team)
+				{
+					TheirScore += (TheirScore.IsEmpty() ? TEXT("") : TEXT(" / ")) + FString::FromInt(Team->GetScore());
+				}
+			}
+			ModeLine += FString::Printf(TEXT("   %s  vs  %s   (first to %d)"), *MyScore, *TheirScore, GameState->GetScoreLimit());
+		}
+		DrawText(ModeLine, FLinearColor(0.6f, 0.6f, 0.6f), W * 0.5f - 110.f, 68.f, nullptr, 1.1f);
 
 		// Starters and unlimited loadouts cost nothing to lose, so there is no count to show.
 		const FFPSLoadout& Loadout = Player->GetLoadout();
@@ -144,18 +179,18 @@ void AFPSHUD::DrawHUD()
 		}
 	}
 
-	// Objectives: progress while being captured, TAKEN once lost.
+	// Objectives in play, in their owner's colour: progress while being captured, TAKEN once lost for good.
 	for (TActorIterator<AFPSObjective> It(GetWorld()); It; ++It)
 	{
 		const FVector Screen = Canvas->Project(It->GetActorLocation() + FVector(0., 0., 450.));
-		if (Screen.Z <= 0. || Screen.X < 0. || Screen.X > W || Screen.Y < 0. || Screen.Y > H)
+		if (!It->IsActive() || Screen.Z <= 0. || Screen.X < 0. || Screen.X > W || Screen.Y < 0. || Screen.Y > H)
 		{
 			continue;
 		}
 		const FString Label = It->IsCaptured() ? FString::Printf(TEXT("OBJ %s  TAKEN"), *It->GetObjectiveName())
 			: It->GetProgress() > 0.f ? FString::Printf(TEXT("OBJ %s  %.0f%%"), *It->GetObjectiveName(), It->GetProgress() * 100.f)
 			: FString::Printf(TEXT("OBJ %s"), *It->GetObjectiveName());
-		DrawText(Label, It->IsCaptured() ? FLinearColor(0.6f, 0.6f, 0.6f) : FLinearColor::Yellow, Screen.X - 40.f, Screen.Y, nullptr, 1.4f);
+		DrawText(Label, GetObjectiveColour(**It), Screen.X - 40.f, Screen.Y, nullptr, 1.4f);
 	}
 
 	// Enemies revealed by a friendly recon sweep.
@@ -362,9 +397,9 @@ void AFPSHUD::DrawMinimap()
 	// Objectives: their letter, always shown.
 	for (TActorIterator<AFPSObjective> It(GetWorld()); It; ++It)
 	{
-		if (ToMap(It->GetActorLocation(), true, At))
+		if (It->IsActive() && ToMap(It->GetActorLocation(), true, At))
 		{
-			DrawText(It->GetObjectiveName(), It->IsCaptured() ? Offline : FLinearColor::Yellow, At.X - 5.f, At.Y - 8.f, nullptr, 1.2f);
+			DrawText(It->GetObjectiveName(), GetObjectiveColour(**It), At.X - 5.f, At.Y - 8.f, nullptr, 1.2f);
 		}
 	}
 

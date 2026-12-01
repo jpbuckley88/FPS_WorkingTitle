@@ -37,6 +37,13 @@ void AFPSGameMode::InitGame(const FString& MapName, const FString& Options, FStr
 	TeamSize = FMath::Clamp(UGameplayStatics::GetIntOption(Options, TEXT("TeamSize"), TeamSize), 1, 64);
 	MaxGearTier = FMath::Max(0, UGameplayStatics::GetIntOption(Options, TEXT("MaxTier"), MaxGearTier));
 	AttackingTeamId = UGameplayStatics::GetIntOption(Options, TEXT("Attackers"), AttackingTeamId);
+
+	MatchMode = FFPSMatchModes::ForTeamSize(TeamSize);
+	const FString ModeOption = UGameplayStatics::ParseOption(Options, TEXT("Mode"));
+	if (!ModeOption.IsEmpty() && !FFPSMatchModes::Parse(ModeOption, MatchMode))
+	{
+		UE_LOG(LogFPSCore, Warning, TEXT("Unknown match mode '%s'; playing %s."), *ModeOption, *FFPSMatchModes::GetDisplayName(MatchMode).ToString());
+	}
 	bAutoDeploy = UGameplayStatics::GetIntOption(Options, TEXT("AutoDeploy"), bAutoDeploy ? 1 : 0) != 0;
 	if (GameSession)
 	{
@@ -56,6 +63,7 @@ void AFPSGameMode::InitGameState()
 	}
 
 	FPSGameState->SetMatchRules(MaxGearTier, bAutoDeploy, MaxTeamImbalance);
+	FPSGameState->SetMatchMode(MatchMode, MatchMode == EFPSMatchMode::KingOfTheHill ? KingOfTheHillScoreLimit : DominationScoreLimit);
 
 	TArray<const UFPSFactionDef*> TeamFactions;
 	for (const UFPSFactionDef* Faction : Factions)
@@ -77,7 +85,7 @@ void AFPSGameMode::InitGameState()
 	for (int32 Index = 0; Index < NumTeams; ++Index)
 	{
 		AFPSTeamState* Team = GetWorld()->SpawnActor<AFPSTeamState>();
-		const EFPSTeamRole TeamRole = !bAttackDefend ? EFPSTeamRole::None
+		const EFPSTeamRole TeamRole = MatchMode != EFPSMatchMode::AttackDefend ? EFPSTeamRole::None
 			: Index == AttackingTeamId ? EFPSTeamRole::Attacker : EFPSTeamRole::Defender;
 		Team->InitTeam(static_cast<uint8>(Index), Structure, TeamRole, TeamFactions[Index % TeamFactions.Num()]);
 		Team->SetReserves(TeamSize * ReservesPerPlayer);
@@ -95,8 +103,81 @@ void AFPSGameMode::InitGameState()
 	}
 	FPSGameState->SetCommandAbilities(Abilities);
 
-	UE_LOG(LogFPSCore, Log, TEXT("Teams: %d x %d players (%d platoons x %d squads x %d)."),
+	UE_LOG(LogFPSCore, Log, TEXT("%s. Teams: %d x %d players (%d platoons x %d squads x %d)."),
+		*FFPSMatchModes::GetDisplayName(MatchMode).ToString(),
 		NumTeams, Structure.GetTeamCapacity(), Structure.PlatoonsPerCompany, Structure.SquadsPerPlatoon, Structure.SquadSize);
+}
+
+void AFPSGameMode::StartPlay()
+{
+	SetUpObjectives();
+	if (FFPSMatchModes::UsesScore(MatchMode))
+	{
+		GetWorldTimerManager().SetTimer(ScoreTimer, this, &AFPSGameMode::AwardScore, 1.f, true);
+	}
+
+	Super::StartPlay();
+}
+
+void AFPSGameMode::SetUpObjectives()
+{
+	// By name, so the choice of hill does not depend on the order the map loaded in.
+	TArray<AFPSObjective*> Objectives;
+	for (TActorIterator<AFPSObjective> It(GetWorld()); It; ++It)
+	{
+		Objectives.Add(*It);
+	}
+	Objectives.Sort([](const AFPSObjective& A, const AFPSObjective& B) { return A.GetObjectiveName() < B.GetObjectiveName(); });
+
+	int32 OnlyIndex = INDEX_NONE;
+	if (MatchMode == EFPSMatchMode::KingOfTheHill)
+	{
+		TArray<FVector> Locations;
+		for (const AFPSObjective* Objective : Objectives)
+		{
+			Locations.Add(Objective->GetActorLocation());
+		}
+		OnlyIndex = FFPSMatchModes::PickHill(Locations);
+	}
+
+	for (int32 Index = 0; Index < Objectives.Num(); ++Index)
+	{
+		Objectives[Index]->SetActive(FFPSMatchModes::UsesObjectives(MatchMode) && (OnlyIndex == INDEX_NONE || OnlyIndex == Index));
+	}
+
+	if (FFPSMatchModes::UsesObjectives(MatchMode) && Objectives.IsEmpty())
+	{
+		UE_LOG(LogFPSCore, Warning, TEXT("%s needs at least one AFPSObjective on the map; this match can only end on reserves."),
+			*FFPSMatchModes::GetDisplayName(MatchMode).ToString());
+	}
+}
+
+void AFPSGameMode::AwardScore()
+{
+	const AFPSGameState* FPSGameState = GetGameState<AFPSGameState>();
+	if (!FPSGameState || !IsMatchInProgress())
+	{
+		return;
+	}
+
+	for (TActorIterator<AFPSObjective> It(GetWorld()); It; ++It)
+	{
+		if (AFPSTeamState* Team = FPSGameState->GetTeam(It->GetScoringTeamId()))
+		{
+			Team->AddScore(1);
+		}
+	}
+
+	TArray<int32, TInlineAllocator<4>> Scores;
+	for (const AFPSTeamState* Team : FPSGameState->GetTeams())
+	{
+		Scores.Add(Team ? Team->GetScore() : 0);
+	}
+	const int32 Winner = FFPSMatchModes::FindScoreWinner(Scores, FPSGameState->GetScoreLimit());
+	if (FPSGameState->GetTeams().IsValidIndex(Winner) && FPSGameState->GetTeams()[Winner])
+	{
+		FinishMatch(FPSGameState->GetTeams()[Winner]->GetTeamId());
+	}
 }
 
 void AFPSGameMode::HandleStartingNewPlayer_Implementation(APlayerController* NewPlayer)
@@ -329,12 +410,12 @@ void AFPSGameMode::NotifyKilled(AController* Killer, AController* Victim)
 
 void AFPSGameMode::NotifyObjectiveCaptured(AFPSObjective* Objective)
 {
-	if (!bAttackDefend || !IsMatchInProgress())
+	UE_LOG(LogFPSCore, Log, TEXT("Objective %s captured."), Objective ? *Objective->GetObjectiveName() : TEXT("?"));
+	if (MatchMode != EFPSMatchMode::AttackDefend || !IsMatchInProgress())
 	{
 		return;
 	}
 
-	UE_LOG(LogFPSCore, Log, TEXT("Objective %s captured."), Objective ? *Objective->GetObjectiveName() : TEXT("?"));
 	for (TActorIterator<AFPSObjective> It(GetWorld()); It; ++It)
 	{
 		if (!It->IsCaptured())
