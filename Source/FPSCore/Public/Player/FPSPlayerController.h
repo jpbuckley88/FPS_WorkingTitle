@@ -69,6 +69,10 @@ private:
 	void Look(const FInputActionValue& Value);
 	void JumpPressed();
 	void JumpReleased();
+	void SprintPressed();
+	void SprintReleased();
+	void CrouchPressed();
+	void CrouchReleased();
 	void FirePressed();
 	void FireReleased();
 	void ReloadPressed();
@@ -78,6 +82,9 @@ private:
 	void EquipmentReleased();
 	void NextEquipmentPressed();
 	void MenuPressed();
+
+	/** Passes the sprint key on to the pawn's movement. Local players only. */
+	void UpdateSprint();
 
 	/** Tells the menu subsystem which screen this player's situation calls for. Local players only. */
 	void UpdateMenu();
@@ -93,6 +100,12 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UInputAction> JumpAction;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> SprintAction;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> CrouchAction;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UInputAction> FireAction;
@@ -116,4 +129,7 @@ private:
 	TObjectPtr<UInputAction> MenuAction;
 
 	int32 SelectedCommandIndex = 0;
+
+	bool bSprintHeld = false;
+	bool bFireHeld = false;
 };

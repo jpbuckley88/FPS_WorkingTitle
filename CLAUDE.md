@@ -24,7 +24,7 @@ The game takes mechanics from the genre but uses its own setting, names, faction
   - `Fitting/`: frame and module definitions, fitting validation, the gear catalogue (`UFPSCatalog`, stable ids for every frame and module) and the local profile save (`UFPSProfileSave`)
   - `Combat/`: shield/armour vitals (pure data), health component, weapon component (server-side hitscan, limited reserve ammo), equipment component
   - `Deployable/`: player-placed equipment (spawn beacon, ammo kit, repair kit, scanner)
-  - `Player/`: character, player controller (input actions and key bindings built in code), canvas placeholder HUD
+  - `Player/`: character, movement component (`UFPSCharacterMovementComponent`: client-predicted sprint, crouch-slide and stamina; stamina rules are pure data in `FFPSStamina`), player controller (input actions and key bindings built in code), canvas placeholder HUD
   - `Game/`: game mode (teams, deploy requests, reserves, gear-tier cap), game state, team state, player state, factions (`UFPSBuiltInFactions`), pure match rules shared by server and UI (`FFPSTeamBalance`, `FFPSSpawnRules`), the front-end game mode and travel URLs
   - `UI/`: Slate menus, no assets. `UFPSMenuSubsystem` (per local player) shows one required screen plus a stack of overlays; `FPSMenuFlow::GetRequiredScreen` decides the required screen from replicated state. The screens are private `SFPS*` widgets styled by `FPSMenuStyle`
   - `Private/Tests/`: automation tests, all under the `FPS.` prefix

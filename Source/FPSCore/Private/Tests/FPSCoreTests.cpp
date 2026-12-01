@@ -8,6 +8,7 @@
 #include "Fitting/FPSEquipmentDef.h"
 #include "Deployable/FPSDeployable.h"
 #include "Combat/FPSVitals.h"
+#include "Player/FPSStamina.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -316,6 +317,46 @@ bool FFPSCommandCooldownsTest::RunTest(const FString& Parameters)
 		Structures.Add(Ability->RequiredInfrastructure);
 	}
 	TestEqual(TEXT("one structure per ability"), Structures.Num(), BuiltIn.Num());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FFPSStaminaTest, "FPS.Movement.Stamina",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FFPSStaminaTest::RunTest(const FString& Parameters)
+{
+	FFPSStaminaTuning Tuning;
+	Tuning.SprintSeconds = 10.f;
+	Tuning.RecoverySeconds = 20.f;
+	Tuning.ExhaustedRecoveryFraction = 0.25f;
+
+	FFPSStamina Stamina;
+	TestTrue(TEXT("fresh can sprint"), Stamina.CanSprint());
+
+	Stamina.Drain(5.f, Tuning);
+	TestEqual(TEXT("half spent after half the sprint time"), Stamina.Fraction, 0.5f, 0.001f);
+	TestTrue(TEXT("half spent can still sprint"), Stamina.CanSprint());
+
+	TestFalse(TEXT("cannot spend more than is left"), Stamina.TrySpend(0.6f));
+	TestEqual(TEXT("a refused spend costs nothing"), Stamina.Fraction, 0.5f, 0.001f);
+	TestTrue(TEXT("can spend what is left"), Stamina.TrySpend(0.1f));
+	TestEqual(TEXT("spend is taken"), Stamina.Fraction, 0.4f, 0.001f);
+
+	Stamina.Drain(60.f, Tuning);
+	TestEqual(TEXT("does not go below empty"), Stamina.Fraction, 0.f);
+	TestTrue(TEXT("running dry exhausts"), Stamina.bExhausted);
+	TestFalse(TEXT("exhausted cannot sprint"), Stamina.CanSprint());
+
+	Stamina.Recover(4.f, Tuning);
+	TestEqual(TEXT("recovers at the recovery rate"), Stamina.Fraction, 0.2f, 0.001f);
+	TestFalse(TEXT("still exhausted below the threshold"), Stamina.CanSprint());
+	TestFalse(TEXT("exhausted cannot spend"), Stamina.TrySpend(0.05f));
+
+	Stamina.Recover(1.5f, Tuning);
+	TestTrue(TEXT("can sprint again past the threshold"), Stamina.CanSprint());
+
+	Stamina.Recover(60.f, Tuning);
+	TestEqual(TEXT("does not go above full"), Stamina.Fraction, 1.f);
 	return true;
 }
 

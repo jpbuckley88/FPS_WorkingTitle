@@ -1,4 +1,5 @@
 #include "Player/FPSCharacter.h"
+#include "Player/FPSCharacterMovementComponent.h"
 #include "Combat/FPSHealthComponent.h"
 #include "Combat/FPSWeaponComponent.h"
 #include "Combat/FPSEquipmentComponent.h"
@@ -19,9 +20,11 @@
 #include "Net/UnrealNetwork.h"
 #include "UObject/ConstructorHelpers.h"
 
-AFPSCharacter::AFPSCharacter()
+AFPSCharacter::AFPSCharacter(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer.SetDefaultSubobjectClass<UFPSCharacterMovementComponent>(ACharacter::CharacterMovementComponentName))
 {
 	BaseEyeHeight = 64.f;
+	CrouchedEyeHeight = 40.f;
 
 	Camera = CreateDefaultSubobject<UCameraComponent>(TEXT("Camera"));
 	Camera->SetupAttachment(GetCapsuleComponent());
@@ -32,7 +35,7 @@ AFPSCharacter::AFPSCharacter()
 	PlaceholderBody->SetupAttachment(GetCapsuleComponent());
 	PlaceholderBody->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	PlaceholderBody->SetOwnerNoSee(true);
-	PlaceholderBody->SetRelativeScale3D(FVector(0.6, 0.6, 1.76));
+	FitPlaceholderBody();
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cylinder(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
 	if (Cylinder.Succeeded())
 	{
@@ -186,14 +189,115 @@ void AFPSCharacter::ServerSetEquipmentHeld_Implementation(bool bHeld)
 	}
 }
 
+UFPSCharacterMovementComponent* AFPSCharacter::GetFPSMovement() const
+{
+	return Cast<UFPSCharacterMovementComponent>(GetCharacterMovement());
+}
+
+void AFPSCharacter::FitPlaceholderBody()
+{
+	// The engine cylinder is 100 units tall.
+	PlaceholderBody->SetRelativeScale3D(FVector(0.6, 0.6, GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight() * 2.f / 100.f));
+}
+
+void AFPSCharacter::OnStartCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust)
+{
+	Super::OnStartCrouch(HalfHeightAdjust, ScaledHalfHeightAdjust);
+	FitPlaceholderBody();
+
+	// On the ground the capsule centre has just dropped; hold the camera where it was and let
+	// the tick ease it down. In the air the capsule shrinks about its centre instead.
+	if (GetCharacterMovement()->IsMovingOnGround())
+	{
+		Camera->AddRelativeLocation(FVector(0., 0., HalfHeightAdjust));
+	}
+}
+
+void AFPSCharacter::OnEndCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust)
+{
+	Super::OnEndCrouch(HalfHeightAdjust, ScaledHalfHeightAdjust);
+	FitPlaceholderBody();
+
+	if (GetCharacterMovement()->IsMovingOnGround())
+	{
+		Camera->AddRelativeLocation(FVector(0., 0., -HalfHeightAdjust));
+	}
+}
+
+void AFPSCharacter::TickCameraHeight(float DeltaSeconds)
+{
+	const UFPSCharacterMovementComponent* Movement = GetFPSMovement();
+	const float Target = Movement && Movement->IsSliding() ? SlideEyeHeight
+		: bIsCrouched ? CrouchedEyeHeight
+		: GetDefault<AFPSCharacter>(GetClass())->BaseEyeHeight;
+
+	FVector Location = Camera->GetRelativeLocation();
+	Location.Z = FMath::FInterpTo(Location.Z, Target, DeltaSeconds, StanceCameraSpeed);
+	Camera->SetRelativeLocation(Location);
+}
+
+void AFPSCharacter::TickHeadBob(float DeltaSeconds)
+{
+	const UFPSCharacterMovementComponent* Movement = GetFPSMovement();
+	const float Speed = static_cast<float>(GetVelocity().Size2D());
+	const bool bStriding = Movement && Movement->IsMovingOnGround() && !Movement->IsSliding() && Speed > 50.f;
+
+	// Fade in and out so stopping, jumping and sliding never snap the view.
+	BobStrength = FMath::FInterpTo(BobStrength, bStriding ? 1.f : 0.f, DeltaSeconds, 8.f);
+
+	const float JogSpeed = Movement ? Movement->MaxWalkSpeed : 0.f;
+	const float FullSprint = Movement ? Movement->SprintSpeed : 0.f;
+	const float SprintTarget = FullSprint > JogSpeed ? FMath::Clamp((Speed - JogSpeed) / (FullSprint - JogSpeed), 0.f, 1.f) : 0.f;
+	BobSprintBlend = FMath::FInterpTo(BobSprintBlend, SprintTarget, DeltaSeconds, 6.f);
+
+	// Slower than a jog (crouched, or just setting off) the steps are smaller.
+	const float Scale = BobStrength * (JogSpeed > 0.f ? FMath::Clamp(Speed / JogSpeed, 0.4f, 1.f) : 1.f);
+
+	if (bStriding)
+	{
+		const float StepLength = FMath::Lerp(StepLengthJog, StepLengthSprint, BobSprintBlend);
+		BobPhase = FMath::Fmod(BobPhase + UE_PI * Speed / StepLength * DeltaSeconds, UE_TWO_PI);
+	}
+
+	// A foot lands at each multiple of pi. The view falls onto the step and is caught sharply,
+	// then rises more slowly through the stride; that asymmetry is what gives it weight.
+	const float Stride = FMath::Fmod(BobPhase, UE_PI) / UE_PI;
+	const float Dip = FMath::Pow(1.f - Stride, 2.5f);
+	const float Sway = FMath::Sin(BobPhase);
+
+	const FVector Offset(
+		0.,
+		Sway * FMath::Lerp(BobSwayJog, BobSwaySprint, BobSprintBlend) * Scale,
+		-Dip * FMath::Lerp(BobDipJog, BobDipSprint, BobSprintBlend) * Scale);
+	const FRotator Tilt(
+		-Dip * FMath::Lerp(BobNodJog, BobNodSprint, BobSprintBlend) * Scale,
+		0.,
+		Sway * FMath::Lerp(BobRollJog, BobRollSprint, BobSprintBlend) * Scale);
+
+	Camera->ClearAdditiveOffset();
+	Camera->AddAdditiveOffset(FTransform(Tilt, Offset), 0.f);
+}
+
 void AFPSCharacter::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 
-	if (!bEquipmentHeld || !HasAuthority())
+	if (!bDead)
 	{
-		return;
+		TickCameraHeight(DeltaSeconds);
+		if (IsLocallyControlled())
+		{
+			TickHeadBob(DeltaSeconds);
+		}
 	}
+	if (bEquipmentHeld && HasAuthority())
+	{
+		TickRepair(DeltaSeconds);
+	}
+}
+
+void AFPSCharacter::TickRepair(float DeltaSeconds)
+{
 
 	// Holding the key with a repair tool selected repairs the friendly structure in view.
 	const FFPSEquipmentSlot* Slot = Equipment->GetSelected();

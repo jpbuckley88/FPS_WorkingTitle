@@ -9,6 +9,7 @@ class UStaticMeshComponent;
 class UFPSHealthComponent;
 class UFPSWeaponComponent;
 class UFPSEquipmentComponent;
+class UFPSCharacterMovementComponent;
 struct FFPSFitting;
 
 /** The infantry pawn. Its stats and weapon come from the fitting its player brought. */
@@ -18,9 +19,15 @@ class FPSCORE_API AFPSCharacter : public ACharacter
 	GENERATED_BODY()
 
 public:
-	AFPSCharacter();
+	AFPSCharacter(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+	virtual void OnStartCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust) override;
+	virtual void OnEndCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust) override;
+
+	/** Sprint, slide and stamina live on the movement component. */
+	UFUNCTION(BlueprintPure, Category = "Character")
+	UFPSCharacterMovementComponent* GetFPSMovement() const;
 	virtual void PossessedBy(AController* NewController) override;
 	virtual void Tick(float DeltaSeconds) override;
 	virtual float TakeDamage(float DamageAmount, const FDamageEvent& DamageEvent, AController* EventInstigator, AActor* DamageCauser) override;
@@ -65,6 +72,70 @@ public:
 
 protected:
 	void Die(AController* Killer);
+
+	/** Server only. Repairs the friendly structure in view while the equipment key is held. */
+	void TickRepair(float DeltaSeconds);
+
+	/** Eases the camera to the height the current stance calls for. */
+	void TickCameraHeight(float DeltaSeconds);
+
+	/** The footfall movement of the local player's view. Purely cosmetic; aim is unaffected. */
+	void TickHeadBob(float DeltaSeconds);
+
+	/** Sizes the placeholder body to the capsule, which crouching changes. */
+	void FitPlaceholderBody();
+
+	/** Camera height above the capsule centre during a slide, lower than a crouch. */
+	UPROPERTY(EditDefaultsOnly, Category = "Character", meta = (Units = "cm"))
+	float SlideEyeHeight = 20.f;
+
+	/** How quickly the camera follows a change of stance. */
+	UPROPERTY(EditDefaultsOnly, Category = "Character", meta = (ClampMin = 0))
+	float StanceCameraSpeed = 12.f;
+
+	/** How far the view dips on each footfall, at a jog and at a full sprint. */
+	UPROPERTY(EditDefaultsOnly, Category = "Character|Head Bob", meta = (ClampMin = 0, Units = "cm"))
+	float BobDipJog = 1.6f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Character|Head Bob", meta = (ClampMin = 0, Units = "cm"))
+	float BobDipSprint = 3.4f;
+
+	/** How far the view sways towards the planted foot. */
+	UPROPERTY(EditDefaultsOnly, Category = "Character|Head Bob", meta = (ClampMin = 0, Units = "cm"))
+	float BobSwayJog = 0.8f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Character|Head Bob", meta = (ClampMin = 0, Units = "cm"))
+	float BobSwaySprint = 1.8f;
+
+	/** How far the view rolls with the sway. */
+	UPROPERTY(EditDefaultsOnly, Category = "Character|Head Bob", meta = (ClampMin = 0, Units = "deg"))
+	float BobRollJog = 0.3f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Character|Head Bob", meta = (ClampMin = 0, Units = "deg"))
+	float BobRollSprint = 0.9f;
+
+	/** How far the view nods down on each footfall. */
+	UPROPERTY(EditDefaultsOnly, Category = "Character|Head Bob", meta = (ClampMin = 0, Units = "deg"))
+	float BobNodJog = 0.2f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Character|Head Bob", meta = (ClampMin = 0, Units = "deg"))
+	float BobNodSprint = 0.6f;
+
+	/** Ground covered per step; sets the bob's rhythm from the speed. */
+	UPROPERTY(EditDefaultsOnly, Category = "Character|Head Bob", meta = (ClampMin = 1, Units = "cm"))
+	float StepLengthJog = 85.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Character|Head Bob", meta = (ClampMin = 1, Units = "cm"))
+	float StepLengthSprint = 125.f;
+
+	/** Where in the stride the view is; pi per step. */
+	float BobPhase = 0.f;
+
+	/** 0 when still or off the ground, 1 when striding. */
+	float BobStrength = 0.f;
+
+	/** 0 at a jog, 1 at a full sprint. */
+	float BobSprintBlend = 0.f;
 
 	UFUNCTION()
 	void OnRep_Dead();

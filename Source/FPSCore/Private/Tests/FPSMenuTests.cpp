@@ -49,11 +49,11 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FFPSSpawnRulesTest, "FPS.Match.SpawnRules",
 
 bool FFPSSpawnRulesTest::RunTest(const FString& Parameters)
 {
-	const uint8 NoTeam = 255;
+	const uint8 Teamless = 255;
 
 	FFPSSpawnPointInfo Base;
 	TestTrue(TEXT("base: anyone on a team"), FFPSSpawnRules::CanUse(Base, 0, 1, 7));
-	TestFalse(TEXT("base: not without a team"), FFPSSpawnRules::CanUse(Base, NoTeam, INDEX_NONE, 7));
+	TestFalse(TEXT("base: not without a team"), FFPSSpawnRules::CanUse(Base, Teamless, INDEX_NONE, 7));
 
 	FFPSSpawnPointInfo Rally;
 	Rally.Kind = EFPSSpawnKind::RallyPoint;

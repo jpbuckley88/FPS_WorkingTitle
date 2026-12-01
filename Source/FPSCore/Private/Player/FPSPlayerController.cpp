@@ -1,5 +1,6 @@
 #include "Player/FPSPlayerController.h"
 #include "Player/FPSCharacter.h"
+#include "Player/FPSCharacterMovementComponent.h"
 #include "Command/FPSCommandAbilityDef.h"
 #include "Game/FPSGameMode.h"
 #include "Game/FPSGameState.h"
@@ -31,6 +32,8 @@ void AFPSPlayerController::BuildInput()
 	MoveAction = MakeAction(TEXT("IA_Move"), EInputActionValueType::Axis2D);
 	LookAction = MakeAction(TEXT("IA_Look"), EInputActionValueType::Axis2D);
 	JumpAction = MakeAction(TEXT("IA_Jump"), EInputActionValueType::Boolean);
+	SprintAction = MakeAction(TEXT("IA_Sprint"), EInputActionValueType::Boolean);
+	CrouchAction = MakeAction(TEXT("IA_Crouch"), EInputActionValueType::Boolean);
 	FireAction = MakeAction(TEXT("IA_Fire"), EInputActionValueType::Boolean);
 	ReloadAction = MakeAction(TEXT("IA_Reload"), EInputActionValueType::Boolean);
 	CommandAction = MakeAction(TEXT("IA_Command"), EInputActionValueType::Boolean);
@@ -67,6 +70,9 @@ void AFPSPlayerController::BuildInput()
 	Context->MapKey(LookAction, EKeys::Mouse2D).Modifiers.Add(InvertY);
 
 	Context->MapKey(JumpAction, EKeys::SpaceBar);
+	Context->MapKey(SprintAction, EKeys::LeftShift);
+	// Crouch is held. Pressing it at a sprint slides.
+	Context->MapKey(CrouchAction, EKeys::C);
 	Context->MapKey(FireAction, EKeys::LeftMouseButton);
 	Context->MapKey(ReloadAction, EKeys::R);
 	Context->MapKey(CommandAction, EKeys::Q);
@@ -114,6 +120,12 @@ void AFPSPlayerController::SetupInputComponent()
 		Input->BindAction(LookAction, ETriggerEvent::Triggered, this, &AFPSPlayerController::Look);
 		Input->BindAction(JumpAction, ETriggerEvent::Started, this, &AFPSPlayerController::JumpPressed);
 		Input->BindAction(JumpAction, ETriggerEvent::Completed, this, &AFPSPlayerController::JumpReleased);
+		Input->BindAction(SprintAction, ETriggerEvent::Started, this, &AFPSPlayerController::SprintPressed);
+		Input->BindAction(SprintAction, ETriggerEvent::Completed, this, &AFPSPlayerController::SprintReleased);
+		Input->BindAction(SprintAction, ETriggerEvent::Canceled, this, &AFPSPlayerController::SprintReleased);
+		Input->BindAction(CrouchAction, ETriggerEvent::Started, this, &AFPSPlayerController::CrouchPressed);
+		Input->BindAction(CrouchAction, ETriggerEvent::Completed, this, &AFPSPlayerController::CrouchReleased);
+		Input->BindAction(CrouchAction, ETriggerEvent::Canceled, this, &AFPSPlayerController::CrouchReleased);
 		Input->BindAction(FireAction, ETriggerEvent::Started, this, &AFPSPlayerController::FirePressed);
 		Input->BindAction(FireAction, ETriggerEvent::Completed, this, &AFPSPlayerController::FireReleased);
 		Input->BindAction(FireAction, ETriggerEvent::Canceled, this, &AFPSPlayerController::FireReleased);
@@ -162,8 +174,46 @@ void AFPSPlayerController::JumpReleased()
 	}
 }
 
+void AFPSPlayerController::SprintPressed()
+{
+	bSprintHeld = true;
+}
+
+void AFPSPlayerController::SprintReleased()
+{
+	bSprintHeld = false;
+}
+
+void AFPSPlayerController::CrouchPressed()
+{
+	if (ACharacter* ControlledCharacter = GetCharacter())
+	{
+		ControlledCharacter->Crouch();
+	}
+}
+
+void AFPSPlayerController::CrouchReleased()
+{
+	if (ACharacter* ControlledCharacter = GetCharacter())
+	{
+		ControlledCharacter->UnCrouch();
+	}
+}
+
+void AFPSPlayerController::UpdateSprint()
+{
+	// Nobody fires at a sprint: holding the trigger drops to a jog for as long as it is held.
+	// Set every frame so a freshly spawned pawn picks up a key that is already down.
+	const AFPSCharacter* ControlledCharacter = Cast<AFPSCharacter>(GetPawn());
+	if (UFPSCharacterMovementComponent* Movement = ControlledCharacter ? ControlledCharacter->GetFPSMovement() : nullptr)
+	{
+		Movement->SetWantsToSprint(bSprintHeld && !bFireHeld);
+	}
+}
+
 void AFPSPlayerController::FirePressed()
 {
+	bFireHeld = true;
 	if (AFPSCharacter* ControlledCharacter = Cast<AFPSCharacter>(GetPawn()))
 	{
 		ControlledCharacter->ServerSetTriggerHeld(true);
@@ -172,6 +222,7 @@ void AFPSPlayerController::FirePressed()
 
 void AFPSPlayerController::FireReleased()
 {
+	bFireHeld = false;
 	if (AFPSCharacter* ControlledCharacter = Cast<AFPSCharacter>(GetPawn()))
 	{
 		ControlledCharacter->ServerSetTriggerHeld(false);
@@ -286,9 +337,11 @@ void AFPSPlayerController::MenuPressed()
 	const ULocalPlayer* LocalPlayer = GetLocalPlayer();
 	if (UFPSMenuSubsystem* Menu = LocalPlayer ? LocalPlayer->GetSubsystem<UFPSMenuSubsystem>() : nullptr)
 	{
-		// Let go of the trigger and the equipment key: their release will not reach the game.
+		// Let go of everything held: the releases will not reach the game.
 		FireReleased();
 		EquipmentReleased();
+		SprintReleased();
+		CrouchReleased();
 		Menu->ToggleMenu();
 	}
 }
@@ -306,6 +359,7 @@ void AFPSPlayerController::ServerRequestSquad_Implementation(int32 SquadIndex)
 void AFPSPlayerController::PlayerTick(float DeltaTime)
 {
 	Super::PlayerTick(DeltaTime);
+	UpdateSprint();
 	UpdateMenu();
 }
 
