@@ -39,6 +39,7 @@ UFPSCatalog::UFPSCatalog()
 	Pathfinder->BaseShield = 150.f;
 	Pathfinder->BaseArmor = 80.f;
 	Pathfinder->Price = 900;
+	Pathfinder->ArmourWeight = EFPSArmourWeight::Light;
 	Pathfinder->Slots.Add(EFPSSlotType::Equipment, 2);
 	Pathfinder->Slots.Add(EFPSSlotType::High, 2);
 	Pathfinder->Slots.Add(EFPSSlotType::Low, 1);
@@ -50,6 +51,7 @@ UFPSCatalog::UFPSCatalog()
 	Bulwark->BaseShield = 60.f;
 	Bulwark->BaseArmor = 300.f;
 	Bulwark->Price = 1200;
+	Bulwark->ArmourWeight = EFPSArmourWeight::Heavy;
 	Bulwark->Slots.Add(EFPSSlotType::Equipment, 1);
 	Bulwark->Slots.Add(EFPSSlotType::High, 1);
 	Bulwark->Slots.Add(EFPSSlotType::Low, 3);

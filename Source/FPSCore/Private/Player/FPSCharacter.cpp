@@ -1,4 +1,5 @@
 #include "Player/FPSCharacter.h"
+#include "Player/FPSBodyAnimInstance.h"
 #include "Player/FPSCharacterMovementComponent.h"
 #include "Combat/FPSExplosion.h"
 #include "Combat/FPSHealthComponent.h"
@@ -9,8 +10,11 @@
 #include "Deployable/FPSDeployable.h"
 #include "Fitting/FPSFittingTypes.h"
 #include "Fitting/FPSWeaponDef.h"
+#include "Game/FPSFactionDef.h"
 #include "Game/FPSGameMode.h"
+#include "Game/FPSGameState.h"
 #include "Game/FPSPlayerState.h"
+#include "Game/FPSTeamState.h"
 #include "Infrastructure/FPSInfrastructure.h"
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -53,6 +57,21 @@ AFPSCharacter::AFPSCharacter(const FObjectInitializer& ObjectInitializer)
 	// turns a fast turn to mush.
 	Camera->PostProcessSettings.bOverride_MotionBlurAmount = true;
 	Camera->PostProcessSettings.MotionBlurAmount = 0.f;
+
+	// The body everyone but its owner sees: feet on the floor, facing the way the capsule does
+	// (the mannequin skeleton faces +Y). Its mesh comes from the faction once that is known.
+	USkeletalMeshComponent* Body = GetMesh();
+	Body->SetRelativeLocation(FVector(0., 0., -GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight()));
+	Body->SetRelativeRotation(FRotator(0., -90., 0.));
+	Body->SetRelativeScale3D(FVector(BodyScale));
+	Body->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Body->SetOwnerNoSee(true);
+	Body->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::OnlyTickPoseWhenRendered;
+
+	ArmourMesh = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("ArmourMesh"));
+	ArmourMesh->SetupAttachment(Body);
+	ArmourMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	ArmourMesh->SetOwnerNoSee(true);
 
 	PlaceholderBody = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("PlaceholderBody"));
 	PlaceholderBody->SetupAttachment(GetCapsuleComponent());
@@ -117,12 +136,38 @@ void AFPSCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLif
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(AFPSCharacter, bDead);
+	DOREPLIFETIME(AFPSCharacter, Look);
 }
 
 void AFPSCharacter::PostInitializeComponents()
 {
 	Super::PostInitializeComponents();
 	Weapon->OnWeaponChanged.AddUObject(this, &AFPSCharacter::RefreshWeaponMesh);
+	RefreshLook();
+}
+
+void AFPSCharacter::OnRep_Look()
+{
+	RefreshLook();
+}
+
+void AFPSCharacter::RefreshLook()
+{
+	if (GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+
+	USkeletalMeshComponent* Body = GetMesh();
+	Look.Dress(Body, ArmourMesh);
+	const bool bHasBody = Body->GetSkeletalMeshAsset() != nullptr;
+	if (bHasBody && !Cast<UFPSBodyAnimInstance>(Body->GetAnimInstance()))
+	{
+		Body->SetAnimInstanceClass(UFPSBodyAnimInstance::StaticClass());
+	}
+	PlaceholderBody->SetVisibility(!bHasBody);
+
+	// The gun's place and the arms both depend on the body.
 	RefreshWeaponMesh();
 }
 
@@ -142,12 +187,23 @@ void AFPSCharacter::RefreshWeaponMesh()
 		ViewWeaponMesh->SetRelativeLocation(Def->ViewOffset);
 	}
 
+	// In the body's right hand if it has one, else floating beside the placeholder.
+	if (!GunMesh || !FFPSCharacterLook::AttachWeapon(WorldWeaponMesh, GetMesh(), Def))
+	{
+		WorldWeaponMesh->AttachToComponent(GetCapsuleComponent(), FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+		WorldWeaponMesh->SetRelativeTransform(FTransform(WorldWeaponOffset));
+	}
+
 	SetUpMuzzleFlash(ViewMuzzleFlash, ViewWeaponMesh);
 	SetUpMuzzleFlash(WorldMuzzleFlash, WorldWeaponMesh);
 
-	// The arms only make sense with the gun and the pose that puts their hands on it.
-	USkeletalMesh* ArmsMesh = GunMesh ? Def->ArmsMesh.LoadSynchronous() : nullptr;
+	// The arms only make sense with the gun and a pose, made for their skeleton, that puts their hands on it.
+	USkeletalMesh* ArmsMesh = GunMesh && Look.Faction ? Look.Faction->ArmsMesh.LoadSynchronous() : nullptr;
 	UAnimationAsset* HoldPose = ArmsMesh ? Def->ArmsHoldPose.LoadSynchronous() : nullptr;
+	if (HoldPose && HoldPose->GetSkeleton() != ArmsMesh->GetSkeleton())
+	{
+		HoldPose = nullptr;
+	}
 	ViewArmsMesh->SetSkeletalMesh(HoldPose ? ArmsMesh : nullptr);
 	if (HoldPose)
 	{
@@ -282,10 +338,17 @@ void AFPSCharacter::PossessedBy(AController* NewController)
 	ApplyFitting(Player ? Player->GetActiveFitting() : UFPSFittingLibrary::GetStarterFitting());
 }
 
-void AFPSCharacter::ApplyFitting(const FFPSFitting& Fitting)
+void AFPSCharacter::ApplyFitting(const FFPSFitting& Fitting, const UFPSFactionDef* FactionIfNoTeam)
 {
 	if (HasAuthority())
 	{
+		// Before the weapon, whose model is placed on the body.
+		const AFPSGameState* GameState = GetWorld()->GetGameState<AFPSGameState>();
+		const AFPSTeamState* Team = GameState ? GameState->GetTeam(GetTeamId()) : nullptr;
+		Look.Faction = Team ? Team->GetFaction() : FactionIfNoTeam;
+		Look.Frame = Fitting.Frame;
+		RefreshLook();
+
 		const FFPSFittingStats Stats = UFPSFittingLibrary::GetFittingStats(Fitting);
 		Health->InitVitals(Stats.MaxShield, Stats.MaxArmor);
 		Weapon->SetWeapon(UFPSFittingLibrary::GetPrimaryWeapon(Fitting));
@@ -372,7 +435,7 @@ void AFPSCharacter::OnRep_Dead()
 	{
 		SetActorEnableCollision(false);
 		GetCharacterMovement()->DisableMovement();
-		// Placeholder for a death animation: tip the body over.
+		// The body plays a death of its own (UFPSBodyAnimInstance); the placeholder just tips over.
 		PlaceholderBody->SetRelativeRotation(FRotator(90., 0., 0.));
 	}
 }

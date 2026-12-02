@@ -1,4 +1,6 @@
 #include "UI/FPSMenuSubsystem.h"
+#include "UI/FPSFittingPreview.h"
+#include "Misc/App.h"
 #include "FPSMenuContext.h"
 #include "SFPSMenuRoot.h"
 #include "SFPSFactionSelectScreen.h"
@@ -102,6 +104,24 @@ UFPSProfileSave* UFPSMenuSubsystem::GetProfile()
 		Profile = UFPSProfileSave::LoadOrCreate();
 	}
 	return Profile;
+}
+
+AFPSFittingPreview* UFPSMenuSubsystem::GetFittingPreview()
+{
+	const APlayerController* Controller = GetPlayerController();
+	UWorld* World = Controller ? Controller->GetWorld() : nullptr;
+	if (!World || !FApp::CanEverRender())
+	{
+		return nullptr;
+	}
+	if (!FittingPreview.IsValid() || FittingPreview->GetWorld() != World)
+	{
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		Params.ObjectFlags |= RF_Transient;
+		FittingPreview = World->SpawnActor<AFPSFittingPreview>(AFPSFittingPreview::StageLocation, FRotator::ZeroRotator, Params);
+	}
+	return FittingPreview.Get();
 }
 
 void UFPSMenuSubsystem::SaveProfile()

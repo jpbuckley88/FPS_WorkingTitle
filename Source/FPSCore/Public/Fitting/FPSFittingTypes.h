@@ -18,6 +18,15 @@ enum class EFPSSlotType : uint8
 	Low
 };
 
+/** How much plate a frame carries. Cosmetic: it picks which of the faction's armour sets the wearer is shown in. */
+UENUM(BlueprintType)
+enum class EFPSArmourWeight : uint8
+{
+	Light,
+	Medium,
+	Heavy
+};
+
 /** A suit frame: the chassis a fitting is built on. Sets the slot layout and the two fitting budgets. */
 UCLASS(BlueprintType)
 class FPSCORE_API UFPSFrameDef : public UPrimaryDataAsset
@@ -52,6 +61,10 @@ public:
 	/** Cost in marks, paid each time a fitting built on this frame deploys. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Economy", meta = (ClampMin = 0))
 	int32 Price = 0;
+
+	/** The armour the wearer is shown in, over their faction's body. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Cosmetic")
+	EFPSArmourWeight ArmourWeight = EFPSArmourWeight::Medium;
 };
 
 /** Anything that goes in a slot: weapons, equipment and modules. */

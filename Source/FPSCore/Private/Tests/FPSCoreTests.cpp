@@ -12,6 +12,11 @@
 #include "Fitting/FPSCatalog.h"
 #include "Engine/SkeletalMesh.h"
 #include "Animation/AnimationAsset.h"
+#include "Animation/AnimSequence.h"
+#include "Animation/Skeleton.h"
+#include "Game/FPSFactionDef.h"
+#include "Player/FPSBodyAnimInstance.h"
+#include "Player/FPSCharacterLook.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -525,19 +530,94 @@ bool FFPSWeaponMeshTest::RunTest(const FString& Parameters)
 			TestTrue(*FString::Printf(TEXT("%s: has a muzzle"), *Name), bHasMuzzle);
 		}
 
-		// Arms are optional too, but they need their hold pose, and the pose must be for their skeleton.
-		if (!Weapon->ArmsMesh.IsNull())
+		// A hold pose is optional too, but one it names must exist and be for the skeleton every soldier has.
+		if (!Weapon->ArmsHoldPose.IsNull())
 		{
-			const USkeletalMesh* Arms = Weapon->ArmsMesh.LoadSynchronous();
 			const UAnimationAsset* Pose = Weapon->ArmsHoldPose.LoadSynchronous();
-			TestNotNull(*FString::Printf(TEXT("%s: arms load"), *Name), Arms);
-			if (TestNotNull(*FString::Printf(TEXT("%s: arms hold pose loads"), *Name), Pose) && Arms)
+			if (TestNotNull(*FString::Printf(TEXT("%s: hold pose loads"), *Name), Pose))
 			{
-				TestTrue(*FString::Printf(TEXT("%s: hold pose fits the arms"), *Name), Pose->GetSkeleton() == Arms->GetSkeleton());
+				TestTrue(*FString::Printf(TEXT("%s: hold pose is for the character skeleton"), *Name),
+					Pose->GetSkeleton() == LoadObject<USkeleton>(nullptr, FFPSCharacterLook::SkeletonPath));
 			}
 		}
 	}
 	TestTrue(TEXT("the starter rifle has a model"), WithMesh > 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FFPSCharacterLookTest, "FPS.Character.Look",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FFPSCharacterLookTest::RunTest(const FString& Parameters)
+{
+	const USkeleton* Skeleton = LoadObject<USkeleton>(nullptr, FFPSCharacterLook::SkeletonPath);
+	if (!TestNotNull(TEXT("the character skeleton loads"), Skeleton))
+	{
+		return true;
+	}
+
+	// A mesh shares the skeleton's animations only if every bone it has is turned as the skeleton's
+	// is. It may have moved: the gloves are bigger than the mannequin's hands.
+	auto CheckMesh = [this, Skeleton](const FString& What, const USkeletalMesh* Mesh)
+	{
+		if (!TestNotNull(*FString::Printf(TEXT("%s loads"), *What), Mesh))
+		{
+			return;
+		}
+		TestTrue(*FString::Printf(TEXT("%s is on the character skeleton"), *What), Mesh->GetSkeleton() == Skeleton);
+		const FReferenceSkeleton& Bones = Mesh->GetRefSkeleton();
+		const FReferenceSkeleton& Reference = Skeleton->GetReferenceSkeleton();
+		int32 Turned = 0;
+		for (int32 Bone = 0; Bone < Bones.GetNum(); ++Bone)
+		{
+			const int32 Match = Reference.FindBoneIndex(Bones.GetBoneName(Bone));
+			if (Match == INDEX_NONE || !Bones.GetRefBonePose()[Bone].GetRotation().Equals(Reference.GetRefBonePose()[Match].GetRotation(), 1e-3))
+			{
+				++Turned;
+			}
+		}
+		TestEqual(*FString::Printf(TEXT("%s: bones not turned as the skeleton's are"), *What), Turned, 0);
+	};
+
+	const UFPSWeaponDef* Rifle = Cast<UFPSWeaponDef>(UFPSFittingLibrary::GetPrimaryWeapon(UFPSFittingLibrary::GetStarterFitting()));
+	TestTrue(TEXT("there are factions"), UFPSBuiltInFactions::Get().Num() > 0);
+	for (const UFPSFactionDef* Faction : UFPSBuiltInFactions::Get())
+	{
+		const FString Name = Faction->FactionId.ToString();
+		const USkeletalMesh* Body = Faction->BodyMesh.LoadSynchronous();
+		CheckMesh(Name + TEXT(" body"), Body);
+		CheckMesh(Name + TEXT(" arms"), Faction->ArmsMesh.LoadSynchronous());
+
+		// Whatever frame a soldier wears, there is armour to show them in.
+		for (const UFPSFrameDef* Frame : UFPSCatalog::Get().GetFrames())
+		{
+			const TSoftObjectPtr<USkeletalMesh>* Armour = Faction->ArmourMeshes.Find(Frame->ArmourWeight);
+			if (TestNotNull(*FString::Printf(TEXT("%s has armour for the %s"), *Name, *Frame->DisplayName.ToString()), Armour))
+			{
+				CheckMesh(FString::Printf(TEXT("%s armour for the %s"), *Name, *Frame->DisplayName.ToString()), Armour->LoadSynchronous());
+			}
+		}
+
+		// The rifle goes in the body's right hand, not somewhere across the room.
+		FTransform Grip;
+		if (Body && TestTrue(*FString::Printf(TEXT("%s: the starter rifle has a grip"), *Name), FFPSCharacterLook::GetGrip(Rifle, Body, Grip)))
+		{
+			TestTrue(*FString::Printf(TEXT("%s: the grip is at the hand"), *Name), Grip.GetLocation().Size() < 25.);
+		}
+	}
+	TestTrue(TEXT("the catalogue's frames differ in armour"), UFPSCatalog::Get().FindFrame(TEXT("Frame.Pathfinder"))->ArmourWeight
+		!= UFPSCatalog::Get().FindFrame(TEXT("Frame.Bulwark"))->ArmourWeight);
+
+	// The body's animations, which are found by path.
+	const FFPSBodyAnimSet& Anims = UFPSBodyAnimInstance::GetAnims();
+	TestNotNull(TEXT("idle animation"), Anims.Idle.Get());
+	TestNotNull(TEXT("fall animation"), Anims.Fall.Get());
+	TestTrue(TEXT("death animations"), Anims.Deaths.Num() > 0);
+	for (int32 Direction = 0; Direction < FFPSBodyAnimSet::NumDirections; ++Direction)
+	{
+		TestNotNull(*FString::Printf(TEXT("walk animation %d"), Direction), Anims.Walk[Direction].Get());
+		TestNotNull(*FString::Printf(TEXT("jog animation %d"), Direction), Anims.Jog[Direction].Get());
+	}
 	return true;
 }
 

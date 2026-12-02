@@ -56,9 +56,8 @@ UFPSStarterRifleDef::UFPSStarterRifleDef()
 	Recoil.RecoveryDelay = 0.14f;
 	Recoil.RecoveryRate = 9.f;
 
-	// Stand-in until each faction has its own weapons and arms: everyone's starter rifle looks like the Cinder one.
-	ArmsMesh = TSoftObjectPtr<USkeletalMesh>(FSoftObjectPath(TEXT("/Game/Characters/Arms/Cinder/SK_Cinder_Arms.SK_Cinder_Arms")));
-	ArmsHoldPose = TSoftObjectPtr<UAnimationAsset>(FSoftObjectPath(TEXT("/Game/Characters/Arms/Cinder/A_Cinder_Arms_RifleHold.A_Cinder_Arms_RifleHold")));
+	// Stand-in until each faction has its own weapons: everyone's starter rifle looks like the Cinder one.
+	ArmsHoldPose = TSoftObjectPtr<UAnimationAsset>(FSoftObjectPath(TEXT("/Game/Characters/Cinder/A_Cinder_Arms_RifleHold.A_Cinder_Arms_RifleHold")));
 	Mesh = TSoftObjectPtr<USkeletalMesh>(FSoftObjectPath(TEXT("/Game/Weapons/Cinder/Rifle/SK_Cinder_Rifle.SK_Cinder_Rifle")));
 }
 

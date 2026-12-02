@@ -47,9 +47,9 @@ Each faction has its own designs and its own weapons. Nothing is shared between 
 
 - **Scale:** 1 unit = 1 cm, modelled at real size.
 - **Budgets:** about 15–20k triangles for the arms and for each first-person gun; 2k PBR texture sets.
-- **Arms:** one skeleton for all factions, using UE mannequin bone names; three glove meshes.
+- **Characters:** one skeleton for every faction's body, armour and first-person arms: Epic's UE5 mannequin (`SK_Mannequin`), so its animations fit them all. A mesh may move a bone but never turn one. The first-person arms are the body's own forearms and gloves, cut out.
 - **Guns:** separate skeletal meshes with bones for root, bolt (or equivalent), magazine and trigger, and sockets `Muzzle`, `Eject` and `GripLeft`.
-- **Files:** sources in `Art/Arms/<Faction>/` and `Art/Weapons/<Faction>/<Name>/`; FBX exported to `Content/Characters/Arms/` and `Content/Weapons/`.
+- **Files:** sources in `Art/Characters/<Faction>/` (build scripts), `Art/Arms/<Faction>/` (glove models and textures) and `Art/Weapons/<Faction>/<Name>/`; FBX exported to `Content/Characters/<Faction>/` and `Content/Weapons/`.
 - **Originality:** every design is our own. Do not use real firearms or another game's weapons as prompts or reference images.
 
 ## Pipeline

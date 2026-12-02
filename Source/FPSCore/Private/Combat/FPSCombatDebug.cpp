@@ -4,8 +4,15 @@
 #include "Combat/FPSExplosion.h"
 #include "Command/FPSCommandAbilityDef.h"
 #include "Command/FPSCommandEffect.h"
+#include "Fitting/FPSCatalog.h"
+#include "Fitting/FPSFittingTypes.h"
+#include "Game/FPSFactionDef.h"
 #include "Game/FPSPlayerState.h"
 #include "Player/FPSCharacter.h"
+#include "UI/FPSMenuSubsystem.h"
+#include "Components/CapsuleComponent.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "Engine/LocalPlayer.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
@@ -135,6 +142,79 @@ namespace
 				Facing.Yaw += Number(Args, 1, 0.f);
 				Viewer->SetControlRotation(Facing);
 			}
+		}));
+
+	FAutoConsoleCommandWithWorldAndArgs DummyCommand(
+		TEXT("fps.Dummy"),
+		TEXT("fps.Dummy [Distance=400] [Frame id] [Crouch=0] [Turn=0]: stands a soldier in front of the local player in the starter fitting on that frame (e.g. Frame.Bulwark), facing them or turned from that by Turn degrees."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			FVector Target;
+			FVector Normal;
+			const APlayerController* Viewer = FindViewer(World, Number(Args, 0, 400.f), Target, Normal);
+			if (!Viewer)
+			{
+				return;
+			}
+
+			FVector Eye;
+			FRotator Facing;
+			Viewer->GetPlayerViewPoint(Eye, Facing);
+			const float HalfHeight = GetDefault<AFPSCharacter>()->GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight();
+			FActorSpawnParameters Params;
+			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
+			AFPSCharacter* Dummy = World->SpawnActor<AFPSCharacter>(Target + FVector(0., 0., HalfHeight + 2.), FRotator(0., Facing.Yaw + 180. + Number(Args, 3, 0.f), 0.), Params);
+			if (!Dummy)
+			{
+				return;
+			}
+
+			FFPSFitting Fitting = UFPSFittingLibrary::GetStarterFitting();
+			if (UFPSFrameDef* Frame = Args.IsValidIndex(1) ? UFPSCatalog::Get().FindFrame(FName(*Args[1])) : nullptr)
+			{
+				Fitting.Frame = Frame;
+			}
+			// Dressed as the viewer is, or as anyone if the viewer is not dressed.
+			const AFPSCharacter* Mine = Cast<AFPSCharacter>(Viewer->GetPawn());
+			const UFPSFactionDef* Faction = Mine ? Mine->GetLook().Faction.Get() : nullptr;
+			if (!Faction && UFPSBuiltInFactions::Get().Num() > 0)
+			{
+				Faction = UFPSBuiltInFactions::Get()[0];
+			}
+			Dummy->ApplyFitting(Fitting, Faction);
+			// Nobody is driving it, but it should still stand on the floor.
+			Dummy->GetCharacterMovement()->bRunPhysicsWithNoController = true;
+			Dummy->GetCharacterMovement()->SetDefaultMovementMode();
+			if (Number(Args, 2, 0.f) != 0.f)
+			{
+				Dummy->Crouch();
+			}
+		}));
+
+	FAutoConsoleCommandWithWorldAndArgs MenuCommand(
+		TEXT("fps.Menu"),
+		TEXT("fps.Menu <Deploy|Pause|Squads|Loadout|FittingEditor|Clan|None>: opens that screen over whatever is showing; None closes the top one."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			const APlayerController* Viewer = World ? World->GetFirstPlayerController() : nullptr;
+			const ULocalPlayer* LocalPlayer = Viewer ? Viewer->GetLocalPlayer() : nullptr;
+			UFPSMenuSubsystem* Menu = LocalPlayer ? LocalPlayer->GetSubsystem<UFPSMenuSubsystem>() : nullptr;
+			if (!Menu || Args.Num() < 1)
+			{
+				return;
+			}
+			static const TPair<const TCHAR*, EFPSMenuScreen> Screens[] = {
+				{ TEXT("Deploy"), EFPSMenuScreen::Deploy }, { TEXT("Pause"), EFPSMenuScreen::Pause }, { TEXT("Squads"), EFPSMenuScreen::Squads },
+				{ TEXT("Loadout"), EFPSMenuScreen::Loadout }, { TEXT("FittingEditor"), EFPSMenuScreen::FittingEditor }, { TEXT("Clan"), EFPSMenuScreen::Clan } };
+			for (const TPair<const TCHAR*, EFPSMenuScreen>& Screen : Screens)
+			{
+				if (Args[0].Equals(Screen.Key, ESearchCase::IgnoreCase))
+				{
+					Menu->PushOverlay(Screen.Value);
+					return;
+				}
+			}
+			Menu->PopOverlay();
 		}));
 
 	FAutoConsoleCommandWithWorldAndArgs AfterCommand(

@@ -7,6 +7,7 @@ public class FPSCore : ModuleRules
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 
 		PublicDependencyModuleNames.AddRange(new string[] {
+			"AnimationCore",
 			"Core",
 			"CoreUObject",
 			"Engine",

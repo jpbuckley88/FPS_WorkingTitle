@@ -1,5 +1,6 @@
 #include "SFPSFittingEditorScreen.h"
 #include "FPSMenuStyle.h"
+#include "SFPSFittingPreview.h"
 #include "Fitting/FPSProfileSave.h"
 #include "Game/FPSGameState.h"
 #include "Widgets/Images/SImage.h"
@@ -56,8 +57,14 @@ void SFPSFittingEditorScreen::Construct(const FArguments& InArgs)
 
 				+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 24.f, 0.f)
 				[
-					MakeColumn(220.f,
+					MakeColumn(240.f,
 						SNew(SVerticalBox)
+						// The soldier as the draft would dress them; it follows every change.
+						+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, 14.f)
+						[
+							SNew(SFPSFittingPreview).Context(Context).Width(240.f)
+							.Fitting(TAttribute<FFPSFitting>::CreateLambda([this]() { return Draft.ToFitting(); }))
+						]
 						+ SVerticalBox::Slot().AutoHeight()
 						[
 							FPSMenuStyle::Heading(INVTEXT("SAVED"))

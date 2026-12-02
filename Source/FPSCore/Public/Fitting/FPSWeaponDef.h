@@ -93,13 +93,12 @@ public:
 	FVector AimViewOffset = FVector(25., 0., -13.4);
 
 	/**
-	 * The holder's arms in first person, with their root on the gun's root. Optional.
-	 * Stand-in: the arms will come from the faction once each faction has its own.
+	 * How this gun is held: a pose of the shared character skeleton with the gun's root at the
+	 * origin, the barrel along +X, and both hands on it. In first person the holder's arms
+	 * (UFPSFactionDef::ArmsMesh) play it on the gun; in third person the gun is put in the body's
+	 * right hand the way the pose has it (FFPSCharacterLook::AttachWeapon). Optional: with none
+	 * there are no first-person arms, and the gun floats beside the body.
 	 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weapon|Cosmetic")
-	TSoftObjectPtr<USkeletalMesh> ArmsMesh;
-
-	/** The pose that puts the hands of ArmsMesh on this gun. It is made for that mesh's skeleton. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weapon|Cosmetic")
 	TSoftObjectPtr<UAnimationAsset> ArmsHoldPose;
 

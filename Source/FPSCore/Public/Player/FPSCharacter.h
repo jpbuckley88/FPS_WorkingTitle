@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
+#include "Player/FPSCharacterLook.h"
 #include "FPSCharacter.generated.h"
 
 class UCameraComponent;
@@ -43,8 +44,14 @@ public:
 	 */
 	virtual FRotator GetViewRotation() const override;
 
-	/** Server only. Sets shield, armour and weapon from the fitting. */
-	void ApplyFitting(const FFPSFitting& Fitting);
+	/**
+	 * Server only. Sets shield, armour and weapon from the fitting, and the body everyone sees from its frame.
+	 * The body is that of the faction of the character's team; one with no team (a dummy) can be given a faction.
+	 */
+	void ApplyFitting(const FFPSFitting& Fitting, const UFPSFactionDef* FactionIfNoTeam = nullptr);
+
+	/** The body and armour this soldier is shown in. */
+	const FFPSCharacterLook& GetLook() const { return Look; }
 
 	UFUNCTION(BlueprintPure, Category = "Character")
 	UFPSHealthComponent* GetHealth() const { return Health; }
@@ -129,6 +136,27 @@ protected:
 
 	/** Shows the equipped weapon's model, or nothing if it has none. Cosmetic; never runs on a dedicated server. */
 	void RefreshWeaponMesh();
+
+	/** Dresses the body in Look, and shows the placeholder instead if there is no body to dress. Cosmetic; never runs on a dedicated server. */
+	void RefreshLook();
+
+	UFUNCTION()
+	void OnRep_Look();
+
+	/** Set by the server when the fitting is applied. */
+	UPROPERTY(ReplicatedUsing = OnRep_Look)
+	FFPSCharacterLook Look;
+
+	/**
+	 * The body is drawn at this scale, which brings the top of its helmet level with the top of
+	 * the capsule: what can be seen of a soldier is what can be hit.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category = "Character", meta = (ClampMin = 0.1))
+	float BodyScale = 0.95f;
+
+	/** The frame's plates, worn over the body (ACharacter's mesh) and following its pose. */
+	UPROPERTY(VisibleAnywhere, Category = "Character")
+	TObjectPtr<USkeletalMeshComponent> ArmourMesh;
 
 	/** Camera height above the capsule centre during a slide, lower than a crouch. */
 	UPROPERTY(EditDefaultsOnly, Category = "Character", meta = (Units = "cm"))
@@ -218,7 +246,7 @@ protected:
 	UPROPERTY(VisibleAnywhere, Category = "Character")
 	TObjectPtr<UCameraComponent> Camera;
 
-	/** Placeholder body so other players are visible until there is a real mesh. */
+	/** Stands in for the body when the faction has none, or its content is missing. */
 	UPROPERTY(VisibleAnywhere, Category = "Character")
 	TObjectPtr<UStaticMeshComponent> PlaceholderBody;
 
@@ -250,15 +278,15 @@ protected:
 	UPROPERTY(VisibleAnywhere, Category = "Character")
 	TObjectPtr<USkeletalMeshComponent> ViewWeaponMesh;
 
-	/** The holder's arms, fixed to the first-person gun and posed to hold it. */
+	/** The holder's arms (their faction's), fixed to the first-person gun and posed to hold it. */
 	UPROPERTY(VisibleAnywhere, Category = "Character")
 	TObjectPtr<USkeletalMeshComponent> ViewArmsMesh;
 
-	/** The gun as everyone else sees it, carried on the placeholder body. */
+	/** The gun as everyone else sees it, in the body's right hand. */
 	UPROPERTY(VisibleAnywhere, Category = "Character")
 	TObjectPtr<USkeletalMeshComponent> WorldWeaponMesh;
 
-	/** Where the world gun's grip sits relative to the capsule centre. */
+	/** Where the world gun's grip sits relative to the capsule centre when there is no hand to put it in. */
 	UPROPERTY(EditDefaultsOnly, Category = "Character", meta = (Units = "cm"))
 	FVector WorldWeaponOffset = FVector(22., 16., 28.);
 

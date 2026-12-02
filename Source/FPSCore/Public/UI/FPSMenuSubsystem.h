@@ -6,6 +6,7 @@
 #include "UI/FPSMenuTypes.h"
 #include "FPSMenuSubsystem.generated.h"
 
+class AFPSFittingPreview;
 class APlayerController;
 class SFPSMenuRoot;
 class SWidget;
@@ -83,9 +84,18 @@ public:
 	/** Goes up each time the profile is saved, so lists built from it know to rebuild. */
 	int32 GetProfileRevision() const { return ProfileRevision; }
 
+	/**
+	 * The soldier the fitting screens show, made in the player's current world the first time a
+	 * screen asks. Null with no world, or where nothing is ever drawn.
+	 */
+	AFPSFittingPreview* GetFittingPreview();
+
 private:
 	UPROPERTY(Transient)
 	TObjectPtr<UFPSProfileSave> Profile;
+
+	/** Belongs to the world it was made in, and goes with it. */
+	TWeakObjectPtr<AFPSFittingPreview> FittingPreview;
 
 	int32 ProfileRevision = 0;
 
