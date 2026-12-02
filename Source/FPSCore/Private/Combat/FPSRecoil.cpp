@@ -27,7 +27,7 @@ FVector2D FFPSRecoilState::GetOffset(const FFPSRecoilProfile& Profile, double No
 {
 	const FVector2D Target = GetTarget(Profile, Now);
 	const double Since = Now - LastShotTime;
-	if (Since >= Profile.KickSeconds || Since < 0.)
+	if (Profile.KickSeconds <= 0.f || Since >= Profile.KickSeconds || Since < 0.)
 	{
 		return Target;
 	}

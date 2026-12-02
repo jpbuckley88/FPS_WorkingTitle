@@ -79,6 +79,20 @@ bool FFPSCalloutWheelTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("moves with the mouse"), Cursor.X, 10.0);
 	Cursor = FFPSCalloutWheel::MoveCursor(Cursor, FVector2D(5000., 0.));
 	TestEqual(TEXT("stops at the rim"), Cursor.X, FFPSCalloutWheel::CursorRadius, 0.001);
+
+	// The same wheel with any number of options, as the command abilities need.
+	TestEqual(TEXT("no options: nothing to select"), FFPSWheel::GetSelection(FVector2D(0., -100.), 0), static_cast<int32>(INDEX_NONE));
+	TestEqual(TEXT("one option: any direction"), FFPSWheel::GetSelection(FVector2D(0., 100.), 1), 0);
+	TestEqual(TEXT("one option: still not the middle"), FFPSWheel::GetSelection(FVector2D::ZeroVector, 1), static_cast<int32>(INDEX_NONE));
+	for (int32 Num = 1; Num <= 9; ++Num)
+	{
+		for (int32 Index = 0; Index < Num; ++Index)
+		{
+			TestEqual(FString::Printf(TEXT("option %d of %d"), Index, Num),
+				FFPSWheel::GetSelection(FFPSWheel::GetDirection(Index, Num) * 100., Num), Index);
+		}
+	}
+	TestEqual(TEXT("two options: down is the second"), FFPSWheel::GetSelection(FVector2D(0., 100.), 2), 1);
 	return true;
 }
 

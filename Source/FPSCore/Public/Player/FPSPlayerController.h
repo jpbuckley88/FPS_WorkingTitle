@@ -28,8 +28,14 @@ public:
 	/** Abilities this player has the rank and side for, in roster order. */
 	void GetAvailableCommandAbilities(TArray<const UFPSCommandAbilityDef*>& OutAbilities) const;
 
-	/** The ability the command key will use; null if the player has none. */
-	const UFPSCommandAbilityDef* GetSelectedCommandAbility() const;
+	/**
+	 * True while the command key is held: the wheel of this player's abilities is up, and
+	 * letting go uses the one the cursor is over where the player is looking. Local players only.
+	 */
+	bool IsCommandWheelOpen() const { return bCommandWheelOpen; }
+
+	/** Where the command wheel's cursor is, from its centre, in pixels with Y down the screen. */
+	const FVector2D& GetCommandWheelCursor() const { return CommandWheelCursor; }
 
 	virtual void PlayerTick(float DeltaTime) override;
 
@@ -121,7 +127,7 @@ private:
 	void FireReleased();
 	void ReloadPressed();
 	void CommandPressed();
-	void NextCommandPressed();
+	void CommandReleased();
 	void EquipmentPressed();
 	void EquipmentReleased();
 	void NextEquipmentPressed();
@@ -129,8 +135,14 @@ private:
 	void CalloutReleased();
 	void MenuPressed();
 
-	/** Opens the callout wheel once the key has been held long enough. Local players only. */
-	void UpdateCalloutWheel();
+	/** Asks the server to use the ability where the player is looking, if it is ready. */
+	void UseCommandAbilityAtAim(const UFPSCommandAbilityDef* Ability);
+
+	/**
+	 * Opens the callout wheel once the key has been held long enough, and shuts either wheel
+	 * when there is no pawn to use it from. Local players only.
+	 */
+	void UpdateWheels();
 
 	/**
 	 * Asks the server for a callout where the player is looking. With no type given it is
@@ -169,6 +181,10 @@ private:
 	/** While the wheel is open the mouse moves its cursor instead of the view. */
 	bool bCalloutWheelOpen = false;
 	FVector2D CalloutWheelCursor = FVector2D::ZeroVector;
+
+	/** The command key is down and the ability wheel is up. Only one wheel is open at a time. */
+	bool bCommandWheelOpen = false;
+	FVector2D CommandWheelCursor = FVector2D::ZeroVector;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UInputAction> CalloutAction;
@@ -210,12 +226,7 @@ private:
 	TObjectPtr<UInputAction> NextEquipmentAction;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UInputAction> NextCommandAction;
-
-	UPROPERTY(Transient)
 	TObjectPtr<UInputAction> MenuAction;
-
-	int32 SelectedCommandIndex = 0;
 
 	bool bSprintHeld = false;
 	bool bFireHeld = false;

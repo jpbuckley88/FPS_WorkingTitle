@@ -51,26 +51,17 @@ TConstArrayView<EFPSCalloutType> FFPSCalloutWheel::GetOptions()
 
 FVector2D FFPSCalloutWheel::MoveCursor(const FVector2D& Cursor, const FVector2D& Delta)
 {
-	return (Cursor + Delta).GetClampedToMaxSize(CursorRadius);
+	return FFPSWheel::MoveCursor(Cursor, Delta);
 }
 
 int32 FFPSCalloutWheel::GetSelection(const FVector2D& Cursor)
 {
-	if (Cursor.SizeSquared() < FMath::Square(DeadZone))
-	{
-		return INDEX_NONE;
-	}
-	// Degrees clockwise from straight up; each option owns the slice centred on it.
-	const int32 Num = GetOptions().Num();
-	const double Slice = 360.0 / Num;
-	const double Degrees = FMath::RadiansToDegrees(FMath::Atan2(Cursor.X, -Cursor.Y));
-	return FMath::FloorToInt32(FMath::Fmod(Degrees + 360.0 + Slice * 0.5, 360.0) / Slice) % Num;
+	return FFPSWheel::GetSelection(Cursor, GetOptions().Num());
 }
 
 FVector2D FFPSCalloutWheel::GetDirection(int32 Index)
 {
-	const double Radians = FMath::DegreesToRadians(Index * 360.0 / GetOptions().Num());
-	return FVector2D(FMath::Sin(Radians), -FMath::Cos(Radians));
+	return FFPSWheel::GetDirection(Index, GetOptions().Num());
 }
 
 bool FFPSCalloutRules::CanCallOut(double Now, double LastCalloutTime)

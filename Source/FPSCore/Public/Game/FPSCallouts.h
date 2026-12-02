@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Engine/NetSerialization.h"
+#include "Game/FPSWheel.h"
 #include "FPSCallouts.generated.h"
 
 class AActor;
@@ -106,20 +107,16 @@ struct FPSCORE_API FFPSCalloutRules
 };
 
 /**
- * The wheel that comes up while the callout key is held. The options sit in a ring, the first
- * at the top and the rest clockwise; the mouse moves a cursor out from the centre, and letting
- * go makes the callout the cursor is over. Leaving the cursor in the middle cancels. Pure.
+ * The wheel that comes up while the callout key is held: an FFPSWheel of the callout types.
+ * Letting go makes the callout the cursor is over; leaving the cursor in the middle cancels. Pure.
  */
 struct FPSCORE_API FFPSCalloutWheel
 {
 	/** How long the key is held before the wheel opens. A shorter press is a tap. */
 	static constexpr double HoldTime = 0.2;
 
-	/** How far the cursor can travel from the centre, in pixels. */
-	static constexpr double CursorRadius = 120.0;
-
-	/** Inside this the cursor selects nothing. */
-	static constexpr double DeadZone = 35.0;
+	static constexpr double CursorRadius = FFPSWheel::CursorRadius;
+	static constexpr double DeadZone = FFPSWheel::DeadZone;
 
 	static TConstArrayView<EFPSCalloutType> GetOptions();
 

@@ -155,52 +155,6 @@ void AFPSHUD::DrawHUD()
 		return;
 	}
 
-	// Command abilities this player can use, right edge. [E] cycles the selection, [Q] uses it.
-	if (const AFPSPlayerController* Controller = Cast<AFPSPlayerController>(PlayerOwner))
-	{
-		const AFPSTeamState* Team = GameState && Player ? GameState->GetTeam(Player->GetTeamId()) : nullptr;
-		TArray<const UFPSCommandAbilityDef*> Abilities;
-		Controller->GetAvailableCommandAbilities(Abilities);
-		const UFPSCommandAbilityDef* Selected = Controller->GetSelectedCommandAbility();
-
-		float Y = H * 0.55f;
-		if (Team && Abilities.Num() > 0)
-		{
-			// A dark panel behind the list: it sits over the floor and the gun, where nothing else keeps it readable.
-			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.45f), W - 452.f, Y - 34.f, 340.f, 44.f + 24.f * Abilities.Num());
-			DrawLabel(TEXT("[E] next   [Q] use"), FLinearColor(0.6f, 0.6f, 0.6f), W - 440.f, Y - 26.f, 1.1f);
-		}
-		for (const UFPSCommandAbilityDef* Ability : Abilities)
-		{
-			FString Status;
-			FLinearColor Color = FLinearColor(0.6f, 0.6f, 0.6f);
-			switch (Team->GetCommandAbilityStatus(Player, Ability))
-			{
-			case EFPSCommandAbilityStatus::Ready:
-				Status = TEXT("READY");
-				Color = FLinearColor::Green;
-				break;
-			case EFPSCommandAbilityStatus::OnCooldown:
-				Status = FString::Printf(TEXT("%.0fs"), FMath::CeilToFloat(Team->GetCommandCooldownRemaining(Player, Ability)));
-				break;
-			case EFPSCommandAbilityStatus::MissingInfrastructure:
-				Status = FString::Printf(TEXT("needs %s"), *Ability->RequiredInfrastructure.GetTagName().ToString().Replace(TEXT("Infrastructure."), TEXT("")));
-				break;
-			case EFPSCommandAbilityStatus::Blocked:
-				Status = FString::Printf(TEXT("blocked by enemy %s"), *Ability->BlockedByEnemyInfrastructure.GetTagName().ToString().Replace(TEXT("Infrastructure."), TEXT("")));
-				break;
-			case EFPSCommandAbilityStatus::Jammed:
-				Status = TEXT("JAMMED");
-				break;
-			default:
-				break;
-			}
-			DrawLabel(FString::Printf(TEXT("%s %s: %s"), Ability == Selected ? TEXT(">") : TEXT("  "), *Ability->DisplayName.ToString(), *Status),
-				Color, W - 440.f, Y, 1.3f);
-			Y += 24.f;
-		}
-	}
-
 	// Objectives in play, in their owner's colour: progress while being captured, TAKEN once lost for good.
 	for (TActorIterator<AFPSObjective> It(GetWorld()); It; ++It)
 	{
@@ -376,6 +330,7 @@ void AFPSHUD::DrawHUD()
 	}
 
 	DrawCalloutWheel();
+	DrawCommandWheel();
 
 	// Crosshair.
 	const float CX = W * 0.5f;
@@ -440,12 +395,11 @@ void AFPSHUD::DrawCalloutWheel()
 	const float CX = Canvas->ClipX * 0.5f;
 	const float CY = Canvas->ClipY * 0.5f;
 	const float Ring = static_cast<float>(FFPSCalloutWheel::CursorRadius);
-	const float Backing = Ring + 110.f;
-	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.45f), CX - Backing, CY - Backing * 0.75f, Backing * 2.f, Backing * 1.5f);
 
 	// The options in a ring, the one under the cursor lit in its marker's colour.
 	const FVector2D Cursor = Controller->GetCalloutWheelCursor();
 	const int32 Selection = FFPSCalloutWheel::GetSelection(Cursor);
+	DrawWheelBase(Cursor, Ring + 100.f, Selection == INDEX_NONE);
 	const TConstArrayView<EFPSCalloutType> Options = FFPSCalloutWheel::GetOptions();
 	for (int32 Index = 0; Index < Options.Num(); ++Index)
 	{
@@ -465,15 +419,107 @@ void AFPSHUD::DrawCalloutWheel()
 			DrawRect(Color, static_cast<float>(At.X) - LabelW * 0.5f, static_cast<float>(At.Y) + LabelH * 0.5f + 2.f, LabelW, 2.f);
 		}
 	}
+}
+
+void AFPSHUD::DrawWheelBase(const FVector2D& Cursor, float Radius, bool bNothingSelected)
+{
+	const float CX = Canvas->ClipX * 0.5f;
+	const float CY = Canvas->ClipY * 0.5f;
+
+	// A dark disc with a pale rim, so the labels read over whatever is behind.
+	FCanvasNGonItem Disc(FVector2D(CX, CY), FVector2D(Radius, Radius), 48, FLinearColor(0.f, 0.f, 0.f, 0.5f));
+	Disc.BlendMode = SE_BLEND_Translucent;
+	Canvas->DrawItem(Disc);
+	constexpr int32 RimSegments = 48;
+	const FLinearColor Rim(1.f, 1.f, 1.f, 0.35f);
+	for (int32 Segment = 0; Segment < RimSegments; ++Segment)
+	{
+		const float From = UE_TWO_PI * Segment / RimSegments;
+		const float To = UE_TWO_PI * (Segment + 1) / RimSegments;
+		DrawLine(CX + FMath::Cos(From) * Radius, CY + FMath::Sin(From) * Radius, CX + FMath::Cos(To) * Radius, CY + FMath::Sin(To) * Radius, Rim, 1.5f);
+	}
 
 	// The cursor, on a line from the centre.
 	const float X = CX + static_cast<float>(Cursor.X);
 	const float Y = CY + static_cast<float>(Cursor.Y);
 	DrawLine(CX, CY, X, Y, FLinearColor(1.f, 1.f, 1.f, 0.5f));
 	DrawRect(FLinearColor::White, X - 3.f, Y - 3.f, 6.f, 6.f);
-	if (Selection == INDEX_NONE)
+	if (bNothingSelected)
 	{
 		DrawLabel(TEXT("release to cancel"), FLinearColor(0.7f, 0.7f, 0.7f), CX - 52.f, CY + 14.f, 1.f);
+	}
+}
+
+void AFPSHUD::DrawCommandWheel()
+{
+	const AFPSPlayerController* Controller = Cast<AFPSPlayerController>(PlayerOwner);
+	const AFPSPlayerState* Player = PlayerOwner->GetPlayerState<AFPSPlayerState>();
+	const AFPSGameState* GameState = GetWorld()->GetGameState<AFPSGameState>();
+	const AFPSTeamState* Team = GameState && Player ? GameState->GetTeam(Player->GetTeamId()) : nullptr;
+	if (!Controller || !Controller->IsCommandWheelOpen() || !Team)
+	{
+		return;
+	}
+
+	TArray<const UFPSCommandAbilityDef*> Abilities;
+	Controller->GetAvailableCommandAbilities(Abilities);
+
+	const float CX = Canvas->ClipX * 0.5f;
+	const float CY = Canvas->ClipY * 0.5f;
+	const float Ring = static_cast<float>(FFPSWheel::CursorRadius) + 20.f;
+	const FVector2D Cursor = Controller->GetCommandWheelCursor();
+	const int32 Selection = FFPSWheel::GetSelection(Cursor, Abilities.Num());
+	DrawWheelBase(Cursor, Ring + 120.f, Selection == INDEX_NONE);
+
+	// Each ability with what state it is in beneath; the one under the cursor is the one letting go will use.
+	const FLinearColor Grey(0.7f, 0.7f, 0.7f);
+	for (int32 Index = 0; Index < Abilities.Num(); ++Index)
+	{
+		const UFPSCommandAbilityDef* Ability = Abilities[Index];
+		FString Status;
+		bool bReady = false;
+		switch (Team->GetCommandAbilityStatus(Player, Ability))
+		{
+		case EFPSCommandAbilityStatus::Ready:
+			Status = TEXT("READY");
+			bReady = true;
+			break;
+		case EFPSCommandAbilityStatus::OnCooldown:
+			Status = FString::Printf(TEXT("%.0fs"), FMath::CeilToFloat(Team->GetCommandCooldownRemaining(Player, Ability)));
+			break;
+		case EFPSCommandAbilityStatus::MissingInfrastructure:
+			Status = FString::Printf(TEXT("needs %s"), *Ability->RequiredInfrastructure.GetTagName().ToString().Replace(TEXT("Infrastructure."), TEXT("")));
+			break;
+		case EFPSCommandAbilityStatus::Blocked:
+			Status = FString::Printf(TEXT("blocked by enemy %s"), *Ability->BlockedByEnemyInfrastructure.GetTagName().ToString().Replace(TEXT("Infrastructure."), TEXT("")));
+			break;
+		case EFPSCommandAbilityStatus::Jammed:
+			Status = TEXT("JAMMED");
+			break;
+		default:
+			break;
+		}
+
+		const bool bSelected = Index == Selection;
+		const FString Name = Ability->DisplayName.ToString();
+		const float NameScale = bSelected ? 1.5f : 1.2f;
+		float NameW = 0.f;
+		float NameH = 0.f;
+		float StatusW = 0.f;
+		float StatusH = 0.f;
+		GetTextSize(Name, NameW, NameH, nullptr, NameScale);
+		GetTextSize(Status, StatusW, StatusH, nullptr, 1.f);
+
+		const FVector2D At = FVector2D(CX, CY) + FFPSWheel::GetDirection(Index, Abilities.Num()) * Ring;
+		const float X = static_cast<float>(At.X);
+		const float Y = static_cast<float>(At.Y);
+		const FLinearColor StatusColor = bReady ? FLinearColor::Green : Grey;
+		DrawLabel(Name, bSelected ? (bReady ? FLinearColor::White : FLinearColor(1.f, 0.55f, 0.1f)) : Grey, X - NameW * 0.5f, Y - NameH, NameScale);
+		DrawLabel(Status, StatusColor, X - StatusW * 0.5f, Y + 2.f, 1.f);
+		if (bSelected)
+		{
+			DrawRect(StatusColor, X - NameW * 0.5f, Y + StatusH + 5.f, NameW, 2.f);
+		}
 	}
 }
 

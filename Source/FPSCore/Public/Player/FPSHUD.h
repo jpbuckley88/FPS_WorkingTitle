@@ -34,6 +34,16 @@ private:
 	/** The wheel of callouts, in the middle of the screen while the callout key is held. */
 	void DrawCalloutWheel();
 
+	/**
+	 * The wheel of the player's command abilities, each with its state (ready, cooling down,
+	 * structure offline), in the middle of the screen while the command key is held. Nothing
+	 * about abilities is drawn otherwise.
+	 */
+	void DrawCommandWheel();
+
+	/** What both wheels share: the round backing, and the cursor on its line from the centre. */
+	void DrawWheelBase(const FVector2D& Cursor, float Radius, bool bNothingSelected);
+
 	/** The colour of a callout's marker, on the HUD, the minimap and the wheel. */
 	static FLinearColor GetCalloutColour(EFPSCalloutType Type);
 

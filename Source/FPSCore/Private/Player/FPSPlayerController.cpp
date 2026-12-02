@@ -49,7 +49,6 @@ void AFPSPlayerController::BuildInput()
 	CommandAction = MakeAction(TEXT("IA_Command"), EInputActionValueType::Boolean);
 	EquipmentAction = MakeAction(TEXT("IA_Equipment"), EInputActionValueType::Boolean);
 	NextEquipmentAction = MakeAction(TEXT("IA_NextEquipment"), EInputActionValueType::Boolean);
-	NextCommandAction = MakeAction(TEXT("IA_NextCommand"), EInputActionValueType::Boolean);
 	CalloutAction = MakeAction(TEXT("IA_Callout"), EInputActionValueType::Boolean);
 	MenuAction = MakeAction(TEXT("IA_Menu"), EInputActionValueType::Boolean);
 
@@ -90,7 +89,6 @@ void AFPSPlayerController::BuildInput()
 	Context->MapKey(CommandAction, EKeys::Q);
 	Context->MapKey(EquipmentAction, EKeys::F);
 	Context->MapKey(NextEquipmentAction, EKeys::X);
-	Context->MapKey(NextCommandAction, EKeys::E);
 	Context->MapKey(CalloutAction, EKeys::MiddleMouseButton);
 
 	// F10 as well as Escape, because Escape stops play-in-editor before the game sees it.
@@ -147,7 +145,8 @@ void AFPSPlayerController::SetupInputComponent()
 		Input->BindAction(AimAction, ETriggerEvent::Canceled, this, &AFPSPlayerController::AimReleased);
 		Input->BindAction(ReloadAction, ETriggerEvent::Started, this, &AFPSPlayerController::ReloadPressed);
 		Input->BindAction(CommandAction, ETriggerEvent::Started, this, &AFPSPlayerController::CommandPressed);
-		Input->BindAction(NextCommandAction, ETriggerEvent::Started, this, &AFPSPlayerController::NextCommandPressed);
+		Input->BindAction(CommandAction, ETriggerEvent::Completed, this, &AFPSPlayerController::CommandReleased);
+		Input->BindAction(CommandAction, ETriggerEvent::Canceled, this, &AFPSPlayerController::CommandReleased);
 		Input->BindAction(EquipmentAction, ETriggerEvent::Started, this, &AFPSPlayerController::EquipmentPressed);
 		Input->BindAction(EquipmentAction, ETriggerEvent::Completed, this, &AFPSPlayerController::EquipmentReleased);
 		Input->BindAction(EquipmentAction, ETriggerEvent::Canceled, this, &AFPSPlayerController::EquipmentReleased);
@@ -177,6 +176,11 @@ void AFPSPlayerController::Look(const FInputActionValue& Value)
 	{
 		// The view holds still while the wheel is up. Mouse up arrives as negative Y, which is up the screen too.
 		CalloutWheelCursor = FFPSCalloutWheel::MoveCursor(CalloutWheelCursor, Axis);
+		return;
+	}
+	if (bCommandWheelOpen)
+	{
+		CommandWheelCursor = FFPSWheel::MoveCursor(CommandWheelCursor, Axis);
 		return;
 	}
 	AddYawInput(Axis.X);
@@ -293,27 +297,41 @@ void AFPSPlayerController::GetAvailableCommandAbilities(TArray<const UFPSCommand
 	}
 }
 
-const UFPSCommandAbilityDef* AFPSPlayerController::GetSelectedCommandAbility() const
-{
-	TArray<const UFPSCommandAbilityDef*> Abilities;
-	GetAvailableCommandAbilities(Abilities);
-	return Abilities.Num() > 0 ? Abilities[SelectedCommandIndex % Abilities.Num()] : nullptr;
-}
-
-void AFPSPlayerController::NextCommandPressed()
-{
-	TArray<const UFPSCommandAbilityDef*> Abilities;
-	GetAvailableCommandAbilities(Abilities);
-	SelectedCommandIndex = Abilities.Num() > 0 ? (SelectedCommandIndex + 1) % Abilities.Num() : 0;
-}
-
 void AFPSPlayerController::CommandPressed()
 {
-	// Uses the selected ability, aimed where the player is looking.
+	// The wheel comes up at once and stays while the key is held. A player with no abilities has no wheel.
+	TArray<const UFPSCommandAbilityDef*> Abilities;
+	GetAvailableCommandAbilities(Abilities);
+	if (GetPawn() && !bCalloutWheelOpen && Abilities.Num() > 0)
+	{
+		bCommandWheelOpen = true;
+		CommandWheelCursor = FVector2D::ZeroVector;
+	}
+}
+
+void AFPSPlayerController::CommandReleased()
+{
+	if (!bCommandWheelOpen)
+	{
+		return;
+	}
+	bCommandWheelOpen = false;
+
+	// The same list the HUD drew the wheel from.
+	TArray<const UFPSCommandAbilityDef*> Abilities;
+	GetAvailableCommandAbilities(Abilities);
+	const int32 Selection = FFPSWheel::GetSelection(CommandWheelCursor, Abilities.Num());
+	if (Selection != INDEX_NONE)
+	{
+		UseCommandAbilityAtAim(Abilities[Selection]);
+	}
+}
+
+void AFPSPlayerController::UseCommandAbilityAtAim(const UFPSCommandAbilityDef* Ability)
+{
 	const AFPSGameState* GameState = GetWorld()->GetGameState<AFPSGameState>();
 	const AFPSPlayerState* FPSPlayer = GetPlayerState<AFPSPlayerState>();
 	const AFPSTeamState* Team = GameState && FPSPlayer ? GameState->GetTeam(FPSPlayer->GetTeamId()) : nullptr;
-	const UFPSCommandAbilityDef* Ability = GetSelectedCommandAbility();
 	if (!Team || !Ability || !GetPawn() || !Team->CanUseCommandAbility(FPSPlayer, Ability))
 	{
 		return;
@@ -363,15 +381,16 @@ void AFPSPlayerController::CalloutPressed()
 	CalloutPressTime = GetWorld()->GetRealTimeSeconds();
 }
 
-void AFPSPlayerController::UpdateCalloutWheel()
+void AFPSPlayerController::UpdateWheels()
 {
 	if (!GetPawn())
 	{
-		// Died or left with the key down: there is nothing to call out from.
+		// Died or left with a key down: there is nothing to call out or command from.
 		bCalloutHeld = false;
 		bCalloutWheelOpen = false;
+		bCommandWheelOpen = false;
 	}
-	if (bCalloutHeld && !bCalloutWheelOpen
+	if (bCalloutHeld && !bCalloutWheelOpen && !bCommandWheelOpen
 		&& GetWorld()->GetRealTimeSeconds() - CalloutPressTime >= FFPSCalloutWheel::HoldTime)
 	{
 		bCalloutWheelOpen = true;
@@ -588,6 +607,7 @@ void AFPSPlayerController::MenuPressed()
 		CrouchReleased();
 		bCalloutHeld = false;
 		bCalloutWheelOpen = false;
+		bCommandWheelOpen = false;
 		Menu->ToggleMenu();
 	}
 }
@@ -606,7 +626,7 @@ void AFPSPlayerController::PlayerTick(float DeltaTime)
 {
 	Super::PlayerTick(DeltaTime);
 	UpdateSprint();
-	UpdateCalloutWheel();
+	UpdateWheels();
 	UpdateMenu();
 	UpdateWallet();
 }
