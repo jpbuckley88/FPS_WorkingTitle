@@ -355,7 +355,7 @@ bool FFPSFittingDraftTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("militia slots"), Draft.Slots.Num(), 7);
 	TestEqual(TEXT("first slot is the primary"), Draft.Slots[0].Type, EFPSSlotType::Primary);
 	TestEqual(TEXT("rifle in the primary"), Draft.Slots[0].Module, Rifle);
-	TestEqual(TEXT("starter modules kept"), Draft.ToFitting().Modules.Num(), 3);
+	TestEqual(TEXT("starter modules kept"), Draft.ToFitting().Modules.Num(), 4);
 
 	const int32 High = Draft.Slots.IndexOfByPredicate([](const FFPSFittingDraft::FSlot& Slot) { return Slot.Type == EFPSSlotType::High; });
 	const int32 Low = Draft.Slots.IndexOfByPredicate([](const FFPSFittingDraft::FSlot& Slot) { return Slot.Type == EFPSSlotType::Low; });
@@ -363,17 +363,17 @@ bool FFPSFittingDraftTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("bad index refused"), Draft.SetModule(99, Plate));
 	TestTrue(TEXT("fill high"), Draft.SetModule(High, Extender));
 	TestTrue(TEXT("fill low"), Draft.SetModule(Low, Plate));
-	TestEqual(TEXT("five modules"), Draft.ToFitting().Modules.Num(), 5);
+	TestEqual(TEXT("six modules"), Draft.ToFitting().Modules.Num(), 6);
 	TestEqual(TEXT("valid"), UFPSFittingLibrary::ValidateFitting(Draft.ToFitting()), EFPSFittingError::None);
 
 	// The heavy frame has one equipment slot, so the second piece of equipment is dropped.
 	Draft.SetFrame(Bulwark);
 	TestEqual(TEXT("bulwark slots"), Draft.Slots.Num(), 8);
-	TestEqual(TEXT("one equipment dropped"), Draft.ToFitting().Modules.Num(), 4);
+	TestEqual(TEXT("one equipment dropped"), Draft.ToFitting().Modules.Num(), 5);
 	TestEqual(TEXT("still valid"), UFPSFittingLibrary::ValidateFitting(Draft.ToFitting()), EFPSFittingError::None);
 
 	TestTrue(TEXT("empty a slot"), Draft.SetModule(0, nullptr));
-	TestEqual(TEXT("three modules"), Draft.ToFitting().Modules.Num(), 3);
+	TestEqual(TEXT("four modules"), Draft.ToFitting().Modules.Num(), 4);
 	return true;
 }
 

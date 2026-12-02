@@ -1,6 +1,12 @@
 #include "Misc/AutomationTest.h"
 #include "Combat/FPSBallistics.h"
 #include "Combat/FPSExplosion.h"
+#include "Combat/FPSGrenade.h"
+#include "Combat/FPSGrenadeComponent.h"
+#include "Combat/FPSGrenadeRules.h"
+#include "Fitting/FPSCatalog.h"
+#include "Fitting/FPSStarterFitting.h"
+#include "Player/FPSCharacter.h"
 #include "Combat/FPSProjectileSubsystem.h"
 #include "Combat/FPSShell.h"
 #include "Command/FPSCommandAbilityDef.h"
@@ -240,6 +246,201 @@ bool FFPSShellTest::RunTest(const FString& Parameters)
 
 	Test.Run(4.f);
 	TestEqual(TEXT("the explosion clears itself up"), Test.All<AFPSExplosion>().Num(), 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FFPSGrenadeRulesTest, "FPS.Combat.GrenadeRules",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FFPSGrenadeRulesTest::RunTest(const FString& Parameters)
+{
+	FFPSGrenadeFlight Flight;
+	Flight.ThrowSpeed = 1000.f;
+	Flight.LoftDegrees = 10.f;
+	Flight.InheritVelocity = 0.5f;
+	Flight.Restitution = 0.4f;
+	Flight.Friction = 0.25f;
+	Flight.RestSpeed = 100.f;
+
+	// The throw: lofted above the line of sight, never past straight up, and carried along with the thrower.
+	const FVector Level = FFPSGrenadeRules::GetThrowVelocity(Flight, FRotator::ZeroRotator, FVector::ZeroVector);
+	TestEqual(TEXT("thrown at the throw speed"), Level.Size(), 1000., 0.01);
+	TestEqual(TEXT("lofted above a level look"), FMath::RadiansToDegrees(FMath::Atan2(Level.Z, Level.Size2D())), 10., 0.01);
+	const FVector Steep = FFPSGrenadeRules::GetThrowVelocity(Flight, FRotator(85., 0., 0.), FVector::ZeroVector);
+	TestTrue(TEXT("looking up does not throw it backwards"), Steep.X > 0. && Steep.Z > 990.);
+	const FVector Running = FFPSGrenadeRules::GetThrowVelocity(Flight, FRotator::ZeroRotator, FVector(0., 600., 0.));
+	TestEqual(TEXT("keeps part of the thrower's speed"), Running.Y, 300., 0.01);
+	const FVector Hand = FFPSGrenadeRules::GetHandLocation(FVector::ZeroVector, FRotator::ZeroRotator);
+	TestTrue(TEXT("the hand is ahead of the eye and to the right"), Hand.X > 0. && Hand.Y > 0.);
+
+	// The bounce: restitution off the surface, friction along it.
+	bool bAtRest = true;
+	const FVector Off = FFPSGrenadeRules::Bounce(Flight, FVector(1000., 0., -500.), FVector::UpVector, bAtRest);
+	TestTrue(TEXT("bounces up, slowed"), Off.Equals(FVector(750., 0., 200.), 0.01));
+	TestFalse(TEXT("a fast grenade keeps going"), bAtRest);
+	FFPSGrenadeRules::Bounce(Flight, FVector(60., 0., -100.), FVector::UpVector, bAtRest);
+	TestTrue(TEXT("a slow one stays where it lands"), bAtRest);
+	FFPSGrenadeRules::Bounce(Flight, FVector(-100., 0., 0.), FVector(1., 0., 0.), bAtRest);
+	TestFalse(TEXT("but not on a wall"), bAtRest);
+	TestEqual(TEXT("moving away from a surface is not a bounce"),
+		FFPSGrenadeRules::Bounce(Flight, FVector(100., 0., 300.), FVector::UpVector, bAtRest), FVector(100., 0., 300.));
+
+	// The fuse runs from priming.
+	TestEqual(TEXT("a fresh fuse"), FFPSGrenadeRules::GetFuseLeft(4., 10., 10.), 4.);
+	TestEqual(TEXT("a cooked fuse"), FFPSGrenadeRules::GetFuseLeft(4., 10., 12.5), 1.5);
+	TestEqual(TEXT("a spent fuse"), FFPSGrenadeRules::GetFuseLeft(4., 10., 20.), 0.);
+
+	// Everyone has one: it is in the catalogue and on every starter fitting.
+	UFPSModuleDef* Frag = UFPSCatalog::Get().FindModule(TEXT("Grenade.Frag"));
+	if (TestNotNull(TEXT("the frag grenade is in the catalogue"), Cast<UFPSGrenadeDef>(Frag)))
+	{
+		TestEqual(TEXT("in the grenade slot"), Frag->SlotType, EFPSSlotType::Grenade);
+		TestEqual(TEXT("free, like the rest of the starter gear"), Frag->Price, 0);
+	}
+	for (const FFPSNamedFitting& Starter : UFPSFittingLibrary::GetStarterFittings())
+	{
+		TestTrue(*FString::Printf(TEXT("%s carries a grenade"), *Starter.Name.ToString()), Starter.Fitting.Modules.Contains(Frag));
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FFPSGrenadeTest, "FPS.Combat.Grenades",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FFPSGrenadeTest::RunTest(const FString& Parameters)
+{
+	UFPSGrenadeDef* Frag = GetDefault<UFPSStarterEquipment>()->FragGrenade;
+	if (!TestNotNull(TEXT("frag grenade"), Frag))
+	{
+		return false;
+	}
+
+	{
+		// Tossed from 2 m up with three seconds of fuse: it lands, bounces, comes to rest and only then goes off.
+		FTestWorld Test;
+		AFPSGrenade* Grenade = AFPSGrenade::Launch(Test.World, Frag, FVector(0., 0., 200.), FVector(800., 0., 200.), 3.f, nullptr, nullptr);
+		if (!TestNotNull(TEXT("grenade launched"), Grenade))
+		{
+			return false;
+		}
+		Test.Run(0.5f);
+		TestEqual(TEXT("still on its way down"), Grenade->GetNumBounces(), 0);
+		TestTrue(TEXT("moving along the throw"), Grenade->GetActorLocation().X > 300. && Grenade->GetActorLocation().Z > 100.);
+
+		Test.Run(2.f);
+		if (TestTrue(TEXT("the grenade outlasts its landing"), IsValid(Grenade)))
+		{
+			TestTrue(TEXT("it bounced"), Grenade->GetNumBounces() >= 2);
+			TestTrue(TEXT("and came to rest"), Grenade->IsAtRest());
+			TestEqual(TEXT("on the floor"), Grenade->GetActorLocation().Z, FFPSGrenadeRules::Radius, 0.5);
+			TestTrue(TEXT("further on than where it first landed"), Grenade->GetActorLocation().X > 800.);
+		}
+		TestEqual(TEXT("no explosion before the fuse runs out"), Test.All<AFPSExplosion>().Num(), 0);
+
+		const FVector Resting = IsValid(Grenade) ? Grenade->GetActorLocation() : FVector::ZeroVector;
+		Test.Run(0.7f);
+		TestFalse(TEXT("the grenade is used up"), IsValid(Grenade));
+		const TArray<AFPSExplosion*> Explosions = Test.All<AFPSExplosion>();
+		if (TestEqual(TEXT("one explosion"), Explosions.Num(), 1))
+		{
+			TestTrue(TEXT("where it lay"), Explosions[0]->GetActorLocation().Equals(Resting, 1.));
+			TestEqual(TEXT("as big as the grenade says"), Explosions[0]->GetRadius(), Frag->Explosion.Radius);
+		}
+	}
+	{
+		// A fuse that runs out in the air goes off in the air.
+		FTestWorld Test;
+		AFPSGrenade::Launch(Test.World, Frag, FVector(0., 0., 300.), FVector(0., 0., 1500.), 1.f, nullptr, nullptr);
+		Test.Run(1.2f);
+		const TArray<AFPSExplosion*> Explosions = Test.All<AFPSExplosion>();
+		if (TestEqual(TEXT("an air burst"), Explosions.Num(), 1))
+		{
+			TestTrue(TEXT("well off the ground"), Explosions[0]->GetActorLocation().Z > 1000.);
+		}
+	}
+	{
+		// In the hand: cooking, throwing, dying with it and holding it too long.
+		FTestWorld Test;
+		auto SpawnSoldier = [&Test](const FVector& Location)
+		{
+			AFPSCharacter* Soldier = Test.World->SpawnActor<AFPSCharacter>(Location, FRotator::ZeroRotator);
+			if (Soldier)
+			{
+				Soldier->ApplyFitting(UFPSFittingLibrary::GetStarterFitting());
+			}
+			return Soldier;
+		};
+
+		AFPSCharacter* Thrower = SpawnSoldier(FVector(0., 0., 100.));
+		if (!TestNotNull(TEXT("soldier"), Thrower))
+		{
+			return false;
+		}
+		UFPSGrenadeComponent* Grenades = Thrower->GetGrenades();
+		TestEqual(TEXT("carries what the fitting says"), Grenades->GetCount(), Frag->Count);
+		TestNull(TEXT("nothing to throw until one is primed"), Grenades->Throw());
+
+		TestTrue(TEXT("primes a grenade"), Grenades->StartCooking());
+		TestFalse(TEXT("only one in the hand at a time"), Grenades->StartCooking());
+		Test.Run(1.f);
+		TestTrue(TEXT("still in the hand"), Grenades->IsCooking());
+		TestEqual(TEXT("the fuse runs while it is held"), Grenades->GetFuseLeft(), Frag->FuseSeconds - 1.f, 0.1f);
+
+		AFPSGrenade* Thrown = Grenades->Throw();
+		if (TestNotNull(TEXT("thrown on letting go"), Thrown))
+		{
+			TestEqual(TEXT("with the fuse that was left"), Thrown->GetFuseLeft(), Frag->FuseSeconds - 1.f, 0.1f);
+			TestTrue(TEXT("from in front of the thrower"), Thrown->GetActorLocation().X > 10.);
+			Thrown->Destroy();
+		}
+		TestFalse(TEXT("the hand is empty"), Grenades->IsCooking());
+		TestEqual(TEXT("one fewer carried"), Grenades->GetCount(), Frag->Count - 1);
+
+		// Killed with one primed: it drops where they stood and still goes off on time.
+		TestTrue(TEXT("primes another"), Grenades->StartCooking());
+		Test.Run(0.5f);
+		const FVector Fell = Thrower->GetActorLocation();
+		Thrower->KillSelf();
+		TestTrue(TEXT("the holder is dead"), Thrower->IsDead());
+		TestFalse(TEXT("and no longer holds it"), Grenades->IsCooking());
+		const TArray<AFPSGrenade*> Dropped = Test.All<AFPSGrenade>();
+		if (TestEqual(TEXT("the grenade is dropped"), Dropped.Num(), 1))
+		{
+			TestTrue(TEXT("where the holder fell"), FVector::Dist2D(Dropped[0]->GetActorLocation(), Fell) < 50.);
+			TestEqual(TEXT("with its fuse still running"), Dropped[0]->GetFuseLeft(), Frag->FuseSeconds - 0.5f, 0.1f);
+		}
+		TestEqual(TEXT("not gone off yet"), Test.All<AFPSExplosion>().Num(), 0);
+		Test.Run(1.f);
+		const TArray<AFPSGrenade*> Fallen = Test.All<AFPSGrenade>();
+		if (TestEqual(TEXT("it falls to the ground"), Fallen.Num(), 1))
+		{
+			TestTrue(TEXT("and lies there"), Fallen[0]->GetActorLocation().Z < 20.);
+		}
+		Test.Run(2.7f);
+		TestEqual(TEXT("the dropped grenade is used up"), Test.All<AFPSGrenade>().Num(), 0);
+		TestEqual(TEXT("in one explosion"), Test.All<AFPSExplosion>().Num(), 1);
+
+		// Held to the end of the fuse it goes off in the hand.
+		AFPSCharacter* Careless = SpawnSoldier(FVector(3000., 0., 100.));
+		if (TestNotNull(TEXT("second soldier"), Careless))
+		{
+			// A pawn takes no damage in a world with no game mode, so a structure beside the holder shows the blast.
+			AFPSInfrastructure* Beside = Test.SpawnStructure(FVector(3400., 0., 150.));
+			const float Full = Beside->GetIntegrity();
+			UFPSGrenadeComponent* Held = Careless->GetGrenades();
+			Held->StartCooking();
+			Test.Run(Frag->FuseSeconds + 0.2f);
+			TestFalse(TEXT("the grenade has left the hand"), Held->IsCooking());
+			TestEqual(TEXT("and is spent"), Held->GetCount(), Frag->Count - 1);
+			TestEqual(TEXT("it was never thrown"), Test.All<AFPSGrenade>().Num(), 0);
+			const TArray<AFPSExplosion*> Explosions = Test.All<AFPSExplosion>();
+			if (TestEqual(TEXT("it went off"), Explosions.Num(), 1))
+			{
+				TestTrue(TEXT("in the holder's hand"), FVector::Dist2D(Explosions[0]->GetActorLocation(), Careless->GetActorLocation()) < 50.);
+			}
+			TestTrue(TEXT("and hurt what stood beside them"), Beside->GetIntegrity() < Full);
+		}
+	}
 	return true;
 }
 

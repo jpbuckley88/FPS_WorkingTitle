@@ -2,7 +2,11 @@
 #include "Player/FPSCharacter.h"
 #include "Combat/FPSHealthComponent.h"
 #include "Combat/FPSWeaponComponent.h"
+#include "Combat/FPSBallistics.h"
 #include "Combat/FPSEquipmentComponent.h"
+#include "Combat/FPSGrenadeComponent.h"
+#include "Combat/FPSGrenadeRules.h"
+#include "Fitting/FPSGrenadeDef.h"
 #include "Deployable/FPSDeployable.h"
 #include "Economy/FPSEconomy.h"
 #include "Fitting/FPSEquipmentDef.h"
@@ -329,6 +333,7 @@ void AFPSHUD::DrawHUD()
 		}
 	}
 
+	DrawGrenade(*Character);
 	DrawCalloutWheel();
 	DrawCommandWheel();
 
@@ -368,6 +373,79 @@ void AFPSHUD::DrawHUD()
 			: FString::Printf(TEXT("%d / %d"), Weapon->GetAmmoInMagazine(), Weapon->GetReserveAmmo());
 		DrawLabel(Ammo, FLinearColor::White, W - 200.f, H - 72.f, 2.f);
 		DrawLabel(Def->DisplayName.ToString(), FLinearColor::White, W - 200.f, H - 40.f, 1.f);
+	}
+}
+
+void AFPSHUD::DrawGrenade(const AFPSCharacter& Character)
+{
+	const UFPSGrenadeComponent* Grenades = Character.GetGrenades();
+	const UFPSGrenadeDef* Def = Grenades ? Grenades->GetGrenade() : nullptr;
+	if (!Def)
+	{
+		return;
+	}
+
+	const float W = Canvas->ClipX;
+	const float H = Canvas->ClipY;
+
+	// Above the equipment, bottom centre. The one in the hand is still carried until it leaves it.
+	const bool bCooking = Grenades->IsCooking();
+	const FString Label = bCooking
+		? FString::Printf(TEXT("[G] %s  x%d  (let go to throw)"), *Def->DisplayName.ToString(), Grenades->GetCount())
+		: FString::Printf(TEXT("[G] %s  x%d"), *Def->DisplayName.ToString(), Grenades->GetCount());
+	DrawLabel(Label, Grenades->GetCount() > 0 ? FLinearColor::White : FLinearColor(0.6f, 0.6f, 0.6f), W * 0.5f - 90.f, H - 100.f, 1.5f);
+	if (!bCooking)
+	{
+		return;
+	}
+
+	// The fuse, under the crosshair: it empties as the grenade cooks and reddens as it runs out.
+	const float FuseLeft = Grenades->GetFuseLeft();
+	const float Fraction = Def->FuseSeconds > 0.f ? FMath::Clamp(FuseLeft / Def->FuseSeconds, 0.f, 1.f) : 0.f;
+	const FLinearColor FuseColor = FMath::Lerp(FLinearColor(1.f, 0.15f, 0.1f), FLinearColor(1.f, 0.85f, 0.2f), Fraction);
+	DrawBar(W * 0.5f - 70.f, H * 0.5f + 46.f, 140.f, 8.f, Fraction, FuseColor);
+	DrawLabel(FString::Printf(TEXT("%.1f"), FuseLeft), FuseColor, W * 0.5f + 78.f, H * 0.5f + 38.f, 1.2f);
+
+	// The arc, from the same hand and view the server will throw from.
+	const FVector Eye = Character.GetPawnViewLocation();
+	const FRotator View = Character.GetBaseAimRotation();
+	const FVector Origin = FFPSGrenadeRules::GetHandLocation(Eye, View);
+	const FVector Velocity = FFPSGrenadeRules::GetThrowVelocity(Def->Flight, View, Character.GetVelocity());
+
+	const FLinearColor ArcColor(1.f, 0.85f, 0.2f, 0.9f);
+	const double Step = 0.04;
+	const int32 MaxSteps = 100;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(FPSGrenadeArc), /*bTraceComplex*/ true, &Character);
+	FVector Previous = Origin;
+	for (int32 Index = 1; Index <= MaxSteps; ++Index)
+	{
+		FVector Next = FFPSBallistics::GetPosition(Origin, Velocity, Def->Flight.GravityScale, Step * Index);
+		FHitResult Hit;
+		const bool bLands = GetWorld()->LineTraceSingleByChannel(Hit, Previous, Next, ECC_Visibility, Params);
+		if (bLands)
+		{
+			Next = Hit.ImpactPoint;
+		}
+
+		// Dashed: every other piece, so the arc does not hide what it crosses.
+		const FVector From = Canvas->Project(Previous);
+		const FVector To = Canvas->Project(Next);
+		if (From.Z > 0. && To.Z > 0. && (Index % 2 == 1 || bLands))
+		{
+			DrawLine(static_cast<float>(From.X), static_cast<float>(From.Y), static_cast<float>(To.X), static_cast<float>(To.Y), ArcColor, 2.f);
+		}
+		if (bLands)
+		{
+			if (To.Z > 0.)
+			{
+				const float X = static_cast<float>(To.X);
+				const float Y = static_cast<float>(To.Y);
+				DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.6f), X - 6.f, Y - 6.f, 12.f, 12.f);
+				DrawRect(ArcColor, X - 4.f, Y - 4.f, 8.f, 8.f);
+			}
+			break;
+		}
+		Previous = Next;
 	}
 }
 

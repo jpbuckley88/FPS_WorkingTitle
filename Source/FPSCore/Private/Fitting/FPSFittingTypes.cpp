@@ -58,12 +58,14 @@ TArray<FFPSNamedFitting> UFPSFittingLibrary::GetStarterFittings()
 	UFPSModuleDef* Rifle = GetMutableDefault<UFPSStarterRifleDef>();
 	const UFPSStarterEquipment* Equipment = GetDefault<UFPSStarterEquipment>();
 
-	auto Make = [Frame, Rifle](const FText& Name, UFPSEquipmentDef* First, UFPSEquipmentDef* Second)
+	UFPSModuleDef* Grenade = Equipment->FragGrenade;
+
+	auto Make = [Frame, Rifle, Grenade](const FText& Name, UFPSEquipmentDef* First, UFPSEquipmentDef* Second)
 	{
 		FFPSNamedFitting Named;
 		Named.Name = Name;
 		Named.Fitting.Frame = Frame;
-		Named.Fitting.Modules = { Rifle, First, Second };
+		Named.Fitting.Modules = { Rifle, Grenade, First, Second };
 		return Named;
 	};
 

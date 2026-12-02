@@ -4,6 +4,7 @@
 #include "Combat/FPSHealthComponent.h"
 #include "Combat/FPSWeaponComponent.h"
 #include "Combat/FPSEquipmentComponent.h"
+#include "Combat/FPSGrenadeComponent.h"
 #include "Fitting/FPSEquipmentDef.h"
 #include "Deployable/FPSDeployable.h"
 #include "Fitting/FPSFittingTypes.h"
@@ -109,6 +110,7 @@ AFPSCharacter::AFPSCharacter(const FObjectInitializer& ObjectInitializer)
 	Health = CreateDefaultSubobject<UFPSHealthComponent>(TEXT("Health"));
 	Weapon = CreateDefaultSubobject<UFPSWeaponComponent>(TEXT("Weapon"));
 	Equipment = CreateDefaultSubobject<UFPSEquipmentComponent>(TEXT("Equipment"));
+	Grenades = CreateDefaultSubobject<UFPSGrenadeComponent>(TEXT("Grenades"));
 }
 
 void AFPSCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -288,6 +290,7 @@ void AFPSCharacter::ApplyFitting(const FFPSFitting& Fitting)
 		Health->InitVitals(Stats.MaxShield, Stats.MaxArmor);
 		Weapon->SetWeapon(UFPSFittingLibrary::GetPrimaryWeapon(Fitting));
 		Equipment->SetEquipment(Fitting);
+		Grenades->SetGrenades(Fitting);
 	}
 }
 
@@ -348,6 +351,8 @@ void AFPSCharacter::Die(AController* Killer)
 	}
 	bDead = true;
 	bEquipmentHeld = false;
+	// A primed grenade falls where its holder does, and goes off when its fuse says.
+	Grenades->Drop();
 	Weapon->SetWeapon(nullptr);
 
 	AController* Victim = GetController();
@@ -374,9 +379,26 @@ void AFPSCharacter::OnRep_Dead()
 
 void AFPSCharacter::ServerSetTriggerHeld_Implementation(bool bHeld)
 {
-	if (!bDead)
+	// Not with a grenade in the hand.
+	if (!bDead && !(bHeld && Grenades->IsCooking()))
 	{
 		Weapon->SetTriggerHeld(bHeld);
+	}
+}
+
+void AFPSCharacter::ServerSetGrenadeHeld_Implementation(bool bHeld)
+{
+	if (bDead)
+	{
+		return;
+	}
+	if (!bHeld)
+	{
+		Grenades->Throw();
+	}
+	else if (Grenades->StartCooking())
+	{
+		Weapon->SetTriggerHeld(false);
 	}
 }
 
@@ -523,6 +545,13 @@ void AFPSCharacter::Tick(float DeltaSeconds)
 		{
 			TickAim(DeltaSeconds);
 			TickHeadBob(DeltaSeconds);
+
+			// The gun is put down while a grenade is in the hand.
+			const bool bGrenadeInHand = Grenades->IsCooking();
+			if (static_cast<bool>(ViewWeaponMesh->bHiddenInGame) != bGrenadeInHand)
+			{
+				ViewWeaponMesh->SetHiddenInGame(bGrenadeInHand, /*bPropagateToChildren*/ true);
+			}
 		}
 	}
 	if (MuzzleFlashUntil > 0. && GetWorld()->GetTimeSeconds() >= MuzzleFlashUntil)

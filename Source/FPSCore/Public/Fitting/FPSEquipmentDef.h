@@ -9,7 +9,8 @@ class AFPSDeployable;
 
 /**
  * Something carried in an equipment slot: either a deployable the player places in the
- * world, or a hand tool that repairs friendly structures while held.
+ * world, or a hand tool that repairs friendly structures while held. Grenades have a slot
+ * and a definition of their own (UFPSGrenadeDef).
  */
 UCLASS(BlueprintType)
 class FPSCORE_API UFPSEquipmentDef : public UFPSModuleDef

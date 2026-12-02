@@ -132,6 +132,7 @@ void UFPSCatalog::BuildIndex() const
 	IndexModule(TEXT("Equip.RepairKit"), Equipment->RepairKit);
 	IndexModule(TEXT("Equip.SpawnBeacon"), Equipment->SpawnBeacon);
 	IndexModule(TEXT("Equip.Scanner"), Equipment->Scanner);
+	IndexModule(TEXT("Grenade.Frag"), Equipment->FragGrenade);
 
 	for (int32 Index = 0; Index < OwnFrames.Num(); ++Index)
 	{

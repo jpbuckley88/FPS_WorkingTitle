@@ -10,6 +10,7 @@ class USkeletalMeshComponent;
 class UFPSHealthComponent;
 class UFPSWeaponComponent;
 class UFPSEquipmentComponent;
+class UFPSGrenadeComponent;
 class UFPSCharacterMovementComponent;
 struct FFPSFitting;
 
@@ -55,6 +56,9 @@ public:
 	UFPSEquipmentComponent* GetEquipment() const { return Equipment; }
 
 	UFUNCTION(BlueprintPure, Category = "Character")
+	UFPSGrenadeComponent* GetGrenades() const { return Grenades; }
+
+	UFUNCTION(BlueprintPure, Category = "Character")
 	bool IsDead() const { return bDead; }
 
 	/** Sights up with a weapon in hand. Only meaningful on the server and the owning client. */
@@ -97,6 +101,13 @@ public:
 
 	UFUNCTION(Server, Reliable)
 	void ServerNextEquipment();
+
+	/**
+	 * The grenade key. Pressing it primes a grenade, whose fuse runs while it is held; letting
+	 * go throws it. The gun cannot be fired with a grenade in the hand.
+	 */
+	UFUNCTION(Server, Reliable)
+	void ServerSetGrenadeHeld(bool bHeld);
 
 protected:
 	void Die(AController* Killer);
@@ -266,6 +277,9 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, Category = "Character")
 	TObjectPtr<UFPSEquipmentComponent> Equipment;
+
+	UPROPERTY(VisibleAnywhere, Category = "Character")
+	TObjectPtr<UFPSGrenadeComponent> Grenades;
 
 	UPROPERTY(ReplicatedUsing = OnRep_Dead)
 	bool bDead = false;

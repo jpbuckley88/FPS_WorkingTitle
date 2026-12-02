@@ -49,6 +49,7 @@ void AFPSPlayerController::BuildInput()
 	CommandAction = MakeAction(TEXT("IA_Command"), EInputActionValueType::Boolean);
 	EquipmentAction = MakeAction(TEXT("IA_Equipment"), EInputActionValueType::Boolean);
 	NextEquipmentAction = MakeAction(TEXT("IA_NextEquipment"), EInputActionValueType::Boolean);
+	GrenadeAction = MakeAction(TEXT("IA_Grenade"), EInputActionValueType::Boolean);
 	CalloutAction = MakeAction(TEXT("IA_Callout"), EInputActionValueType::Boolean);
 	MenuAction = MakeAction(TEXT("IA_Menu"), EInputActionValueType::Boolean);
 
@@ -89,6 +90,8 @@ void AFPSPlayerController::BuildInput()
 	Context->MapKey(CommandAction, EKeys::Q);
 	Context->MapKey(EquipmentAction, EKeys::F);
 	Context->MapKey(NextEquipmentAction, EKeys::X);
+	// Held to cook, let go to throw.
+	Context->MapKey(GrenadeAction, EKeys::G);
 	Context->MapKey(CalloutAction, EKeys::MiddleMouseButton);
 
 	// F10 as well as Escape, because Escape stops play-in-editor before the game sees it.
@@ -151,6 +154,9 @@ void AFPSPlayerController::SetupInputComponent()
 		Input->BindAction(EquipmentAction, ETriggerEvent::Completed, this, &AFPSPlayerController::EquipmentReleased);
 		Input->BindAction(EquipmentAction, ETriggerEvent::Canceled, this, &AFPSPlayerController::EquipmentReleased);
 		Input->BindAction(NextEquipmentAction, ETriggerEvent::Started, this, &AFPSPlayerController::NextEquipmentPressed);
+		Input->BindAction(GrenadeAction, ETriggerEvent::Started, this, &AFPSPlayerController::GrenadePressed);
+		Input->BindAction(GrenadeAction, ETriggerEvent::Completed, this, &AFPSPlayerController::GrenadeReleased);
+		Input->BindAction(GrenadeAction, ETriggerEvent::Canceled, this, &AFPSPlayerController::GrenadeReleased);
 		Input->BindAction(CalloutAction, ETriggerEvent::Started, this, &AFPSPlayerController::CalloutPressed);
 		Input->BindAction(CalloutAction, ETriggerEvent::Completed, this, &AFPSPlayerController::CalloutReleased);
 		Input->BindAction(CalloutAction, ETriggerEvent::Canceled, this, &AFPSPlayerController::CalloutReleased);
@@ -594,6 +600,28 @@ void AFPSPlayerController::NextEquipmentPressed()
 	}
 }
 
+void AFPSPlayerController::GrenadePressed()
+{
+	bGrenadeHeld = true;
+	if (AFPSCharacter* ControlledCharacter = Cast<AFPSCharacter>(GetPawn()))
+	{
+		ControlledCharacter->ServerSetGrenadeHeld(true);
+	}
+}
+
+void AFPSPlayerController::GrenadeReleased()
+{
+	if (!bGrenadeHeld)
+	{
+		return;
+	}
+	bGrenadeHeld = false;
+	if (AFPSCharacter* ControlledCharacter = Cast<AFPSCharacter>(GetPawn()))
+	{
+		ControlledCharacter->ServerSetGrenadeHeld(false);
+	}
+}
+
 void AFPSPlayerController::MenuPressed()
 {
 	const ULocalPlayer* LocalPlayer = GetLocalPlayer();
@@ -603,6 +631,8 @@ void AFPSPlayerController::MenuPressed()
 		FireReleased();
 		AimReleased();
 		EquipmentReleased();
+		// A grenade already cooking is thrown rather than left to go off behind the menu.
+		GrenadeReleased();
 		SprintReleased();
 		CrouchReleased();
 		bCalloutHeld = false;

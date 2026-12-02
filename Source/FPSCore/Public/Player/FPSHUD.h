@@ -41,6 +41,12 @@ private:
 	 */
 	void DrawCommandWheel();
 
+	/**
+	 * The grenades carried, and while one is cooking in the hand its fuse and the arc a throw
+	 * would take from here, up to the first thing it would hit.
+	 */
+	void DrawGrenade(const class AFPSCharacter& Character);
+
 	/** What both wheels share: the round backing, and the cursor on its line from the centre. */
 	void DrawWheelBase(const FVector2D& Cursor, float Radius, bool bNothingSelected);
 

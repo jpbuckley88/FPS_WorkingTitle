@@ -131,6 +131,8 @@ private:
 	void EquipmentPressed();
 	void EquipmentReleased();
 	void NextEquipmentPressed();
+	void GrenadePressed();
+	void GrenadeReleased();
 	void CalloutPressed();
 	void CalloutReleased();
 	void MenuPressed();
@@ -226,9 +228,13 @@ private:
 	TObjectPtr<UInputAction> NextEquipmentAction;
 
 	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> GrenadeAction;
+
+	UPROPERTY(Transient)
 	TObjectPtr<UInputAction> MenuAction;
 
 	bool bSprintHeld = false;
 	bool bFireHeld = false;
 	bool bAimHeld = false;
+	bool bGrenadeHeld = false;
 };

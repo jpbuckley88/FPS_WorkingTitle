@@ -111,6 +111,18 @@ namespace
 			}
 		}));
 
+	FAutoConsoleCommandWithWorldAndArgs ForceGrenadeCommand(
+		TEXT("fps.ForceGrenade"),
+		TEXT("fps.ForceGrenade <0|1>: holds the local player's grenade key (1 primes a grenade and cooks it) or lets it go (0 throws it)."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			const APlayerController* Viewer = World ? World->GetFirstPlayerController() : nullptr;
+			if (AFPSCharacter* Character = Viewer ? Cast<AFPSCharacter>(Viewer->GetPawn()) : nullptr)
+			{
+				Character->ServerSetGrenadeHeld(Number(Args, 0, 1.f) != 0.f);
+			}
+		}));
+
 	FAutoConsoleCommandWithWorldAndArgs LookCommand(
 		TEXT("fps.Look"),
 		TEXT("fps.Look <Pitch> [Turn=0]: points the local player's view at this pitch (negative is down) and turns it by this many degrees."),

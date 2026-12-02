@@ -15,6 +15,11 @@ UFPSEquipmentDef::UFPSEquipmentDef()
 	SlotType = EFPSSlotType::Equipment;
 }
 
+UFPSGrenadeDef::UFPSGrenadeDef()
+{
+	SlotType = EFPSSlotType::Grenade;
+}
+
 UFPSStarterFrameDef::UFPSStarterFrameDef()
 {
 	DisplayName = INVTEXT("Militia Frame");
@@ -77,4 +82,14 @@ UFPSStarterEquipment::UFPSStarterEquipment()
 	RepairKit = Make(TEXT("RepairKit"), INVTEXT("Repair Kit"), AFPSRepairKit::StaticClass(), 2);
 	SpawnBeacon = Make(TEXT("SpawnBeacon"), INVTEXT("Spawn Beacon"), AFPSSpawnBeacon::StaticClass(), 2);
 	Scanner = Make(TEXT("Scanner"), INVTEXT("Scanner"), AFPSScanner::StaticClass(), 2);
+
+	FragGrenade = CreateDefaultSubobject<UFPSGrenadeDef>(TEXT("FragGrenade"));
+	FragGrenade->DisplayName = INVTEXT("Frag Grenade");
+	FragGrenade->ProcessorCost = 10;
+	FragGrenade->PowerCost = 3;
+	FragGrenade->Count = 2;
+	FragGrenade->FuseSeconds = 4.f;
+	// Kills a soldier on a starter fitting it lands beside, and only hurts one a few steps away.
+	FragGrenade->Explosion.Damage = 300.f;
+	FragGrenade->Explosion.Radius = 650.f;
 }
