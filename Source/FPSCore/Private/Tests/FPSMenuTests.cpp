@@ -1,4 +1,5 @@
 #include "Misc/AutomationTest.h"
+#include "Economy/FPSEconomy.h"
 #include "Fitting/FPSCatalog.h"
 #include "Fitting/FPSFittingTypes.h"
 #include "Fitting/FPSProfileSave.h"
@@ -397,6 +398,7 @@ bool FFPSProfileSaveTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("second"), Profile->SetFitting(TEXT("A name far too long to fit on a button"), Starter));
 	TestEqual(TEXT("name cut"), Profile->Fittings[1].Name.Len(), UFPSProfileSave::MaxFittingNameLength);
 	Profile->LastJoinAddress = TEXT("10.0.0.5:7777");
+	Profile->Marks = 12345;
 
 	// Through the same serialisation a save slot uses.
 	TArray<uint8> Bytes;
@@ -408,6 +410,7 @@ bool FFPSProfileSaveTest::RunTest(const FString& Parameters)
 	}
 	TestEqual(TEXT("fittings"), Loaded->Fittings.Num(), 2);
 	TestEqual(TEXT("address"), Loaded->LastJoinAddress, FString(TEXT("10.0.0.5:7777")));
+	TestEqual(TEXT("marks"), Loaded->Marks, 12345);
 	TestTrue(TEXT("spec round trip"), Loaded->Fittings[1].Spec == Starter);
 
 	// A fitting naming something that is gone loads, but does not resolve cleanly.
@@ -421,17 +424,65 @@ bool FFPSProfileSaveTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FFPSUnlimitedCopiesTest, "FPS.Fitting.UnlimitedCopies",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FFPSEconomyWalletTest, "FPS.Economy.Wallet",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 
-bool FFPSUnlimitedCopiesTest::RunTest(const FString& Parameters)
+bool FFPSEconomyWalletTest::RunTest(const FString& Parameters)
 {
-	FFPSLoadout Loadout;
-	Loadout.Fitting = UFPSFittingLibrary::GetStarterFitting();
-	Loadout.Copies = FFPSLoadout::UnlimitedCopies;
-	TestTrue(TEXT("unlimited"), Loadout.HasUnlimitedCopies());
-	TestEqual(TEXT("a death does not use one"), Loadout.ConsumeCopy(), FFPSLoadout::UnlimitedCopies);
-	TestTrue(TEXT("still has copies"), Loadout.HasCopies());
+	TestTrue(TEXT("free is affordable with nothing"), FFPSEconomy::CanAfford(0, 0));
+	TestTrue(TEXT("exact balance is enough"), FFPSEconomy::CanAfford(500, 500));
+	TestFalse(TEXT("one short is not"), FFPSEconomy::CanAfford(499, 500));
+
+	int32 Balance = 1000;
+	TestTrue(TEXT("spend"), FFPSEconomy::TrySpend(Balance, 600));
+	TestEqual(TEXT("charged"), Balance, 400);
+	TestFalse(TEXT("cannot overspend"), FFPSEconomy::TrySpend(Balance, 600));
+	TestEqual(TEXT("a refused spend takes nothing"), Balance, 400);
+	TestTrue(TEXT("a negative price is free"), FFPSEconomy::TrySpend(Balance, -50));
+	TestEqual(TEXT("and pays nothing out"), Balance, 400);
+
+	TestEqual(TEXT("earn"), FFPSEconomy::Add(400, FFPSEconomy::KillReward), 400 + FFPSEconomy::KillReward);
+	TestEqual(TEXT("a charge stops at zero"), FFPSEconomy::Add(100, -250), 0);
+	TestEqual(TEXT("capped, without overflowing"), FFPSEconomy::Add(FFPSEconomy::MaxBalance, MAX_int32), FFPSEconomy::MaxBalance);
+	TestEqual(TEXT("a negative report is nothing"), FFPSEconomy::ClampBalance(-5), 0);
+	TestEqual(TEXT("an absurd report is capped"), FFPSEconomy::ClampBalance(MAX_int64), FFPSEconomy::MaxBalance);
+
+	TestTrue(TEXT("winning pays more"), FFPSEconomy::GetMatchPayout(true) > FFPSEconomy::GetMatchPayout(false));
+	TestTrue(TEXT("losing still pays"), FFPSEconomy::GetMatchPayout(false) > 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FFPSEconomyPricesTest, "FPS.Economy.Prices",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FFPSEconomyPricesTest::RunTest(const FString& Parameters)
+{
+	// Nobody can be priced out of playing.
+	for (const FFPSNamedFitting& Starter : UFPSFittingLibrary::GetStarterFittings())
+	{
+		TestEqual(*FString::Printf(TEXT("%s is free"), *Starter.Name.ToString()), UFPSFittingLibrary::GetFittingPrice(Starter.Fitting), 0);
+	}
+
+	// A new profile can afford the dearest frame with the dearest module in every slot.
+	const UFPSCatalog& Catalog = UFPSCatalog::Get();
+	int32 Dearest = 0;
+	for (const UFPSFrameDef* Frame : Catalog.GetFrames())
+	{
+		int32 Price = Frame->Price;
+		for (const TPair<EFPSSlotType, int32>& Slot : Frame->Slots)
+		{
+			int32 DearestModule = 0;
+			for (const UFPSModuleDef* Module : Catalog.GetModules(Slot.Key))
+			{
+				DearestModule = FMath::Max(DearestModule, Module->Price);
+			}
+			Price += DearestModule * Slot.Value;
+		}
+		Dearest = FMath::Max(Dearest, Price);
+	}
+	TestTrue(TEXT("something has a price"), Dearest > 0);
+	TestTrue(TEXT("a new profile can afford any fitting"), FFPSEconomy::CanAfford(FFPSEconomy::StartingBalance, Dearest));
+	TestEqual(TEXT("a new profile has the starting balance"), NewObject<UFPSProfileSave>()->Marks, FFPSEconomy::StartingBalance);
 	return true;
 }
 

@@ -13,9 +13,10 @@ class UFPSFactionDef;
 
 /**
  * Base game mode: builds the teams and their chain of command for the match size, lets
- * joining players choose a side and deploy, and runs the death/respawn loop. Each death costs
- * the victim a copy of their fitting and their team one reserve; a team with no reserves
- * loses.
+ * joining players choose a side and deploy, and runs the death/respawn loop. A player pays
+ * for their fitting in marks as they deploy and loses it when they die, which also costs
+ * their team one reserve; a team with no reserves loses. Kills, captures and finishing the
+ * match pay marks (FFPSEconomy).
  *
  * The match size decides the mode (FFPSMatchModes::ForTeamSize): 16 a side is team deathmatch,
  * 32 king of the hill, 64 domination. In the two control-point modes a team also wins by
@@ -41,6 +42,7 @@ public:
 	virtual AActor* ChoosePlayerStart_Implementation(AController* Player) override;
 	virtual bool ShouldSpawnAtStartSpot(AController* Player) override { return false; }
 	virtual void RestartPlayer(AController* NewPlayer) override;
+	virtual void FinishRestartPlayer(AController* NewPlayer, const FRotator& StartRotation) override;
 	virtual bool PlayerCanRestart_Implementation(APlayerController* Player) override;
 
 	/** Called by a pawn when it dies. Killer may be null (world damage) or the victim (suicide). */
@@ -66,11 +68,12 @@ public:
 	bool RequestDeploy(APlayerController* Player, AActor* SpawnPoint);
 
 	/**
-	 * Sets the fitting a player brings into the match. Rejected if the fitting is invalid or
-	 * above this match's gear-tier cap. Takes effect on the player's next spawn.
+	 * Sets the fitting a player brings into the match. Rejected if the fitting is invalid, above
+	 * this match's gear-tier cap, or costs more marks than the player has. Takes effect on the
+	 * player's next spawn, which is when it is paid for.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Fitting")
-	EFPSFittingError EquipLoadout(AFPSPlayerState* Player, const FFPSFitting& Fitting, int32 Copies);
+	EFPSFittingError EquipLoadout(AFPSPlayerState* Player, const FFPSFitting& Fitting);
 
 protected:
 	/**

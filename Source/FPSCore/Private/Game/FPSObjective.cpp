@@ -2,6 +2,8 @@
 #include "Game/FPSGameMode.h"
 #include "Game/FPSGameState.h"
 #include "Game/FPSTeamState.h"
+#include "Game/FPSPlayerState.h"
+#include "Economy/FPSEconomy.h"
 #include "Player/FPSCharacter.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -67,12 +69,14 @@ void AFPSObjective::Tick(float DeltaSeconds)
 	int32 NumPresent = 0;
 	bool bContested = false;
 	bool bBlocked = false;
+	TArray<const AFPSCharacter*, TInlineAllocator<16>> OnPoint;
 	for (TActorIterator<AFPSCharacter> It(GetWorld()); It; ++It)
 	{
 		if (It->IsDead() || FVector::DistSquared(It->GetActorLocation(), GetActorLocation()) > FMath::Square(CaptureRadius))
 		{
 			continue;
 		}
+		OnPoint.Add(*It);
 		const AFPSTeamState* Team = GameState->GetTeam(It->GetTeamId());
 		if (!Team)
 		{
@@ -100,6 +104,16 @@ void AFPSObjective::Tick(float DeltaSeconds)
 		if (bAttackDefend)
 		{
 			bCaptured = true;
+		}
+
+		// Paid before the game mode hears of it, in case this capture ends the match.
+		for (const AFPSCharacter* Character : OnPoint)
+		{
+			AFPSPlayerState* Capturer = Character->GetPlayerState<AFPSPlayerState>();
+			if (Capturer && Capturer->GetTeamId() == Capture.OwnerTeamId)
+			{
+				Capturer->AddMarks(FFPSEconomy::CaptureReward);
+			}
 		}
 		GameMode->NotifyObjectiveCaptured(this);
 	}

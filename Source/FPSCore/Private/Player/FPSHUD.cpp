@@ -4,6 +4,7 @@
 #include "Combat/FPSWeaponComponent.h"
 #include "Combat/FPSEquipmentComponent.h"
 #include "Deployable/FPSDeployable.h"
+#include "Economy/FPSEconomy.h"
 #include "Fitting/FPSEquipmentDef.h"
 #include "Command/FPSCommandAbilityDef.h"
 #include "Command/FPSCommandEffect.h"
@@ -105,11 +106,8 @@ void AFPSHUD::DrawHUD()
 		}
 		DrawText(ModeLine, FLinearColor(0.6f, 0.6f, 0.6f), W * 0.5f - 110.f, 68.f, nullptr, 1.1f);
 
-		// Starters and unlimited loadouts cost nothing to lose, so there is no count to show.
-		const FFPSLoadout& Loadout = Player->GetLoadout();
-		const FString Copies = Loadout.HasCopies() && !Loadout.HasUnlimitedCopies()
-			? FString::Printf(TEXT("   Fitting copies %d"), Loadout.Copies) : FString();
-		DrawText(FString::Printf(TEXT("K %d   D %d%s"), Player->GetKills(), Player->GetDeaths(), *Copies),
+		DrawText(FString::Printf(TEXT("K %d   D %d   %s"), Player->GetKills(), Player->GetDeaths(),
+				*FFPSEconomy::FormatAmount(Player->GetMarks()).ToString()),
 			FLinearColor::White, 30.f, 20.f, nullptr, TextScale);
 		DrawText(FString::Printf(TEXT("Fitting: %s"), *Player->GetActiveFittingName().ToString()),
 			FLinearColor(0.6f, 0.6f, 0.6f), 30.f, 46.f, nullptr, 1.1f);

@@ -2,15 +2,6 @@
 #include "Fitting/FPSWeaponDef.h"
 #include "Fitting/FPSStarterFitting.h"
 
-int32 FFPSLoadout::ConsumeCopy()
-{
-	if (!HasUnlimitedCopies())
-	{
-		Copies = FMath::Max(0, Copies - 1);
-	}
-	return Copies;
-}
-
 FFPSFittingStats UFPSFittingLibrary::GetFittingStats(const FFPSFitting& Fitting)
 {
 	FFPSFittingStats Stats;

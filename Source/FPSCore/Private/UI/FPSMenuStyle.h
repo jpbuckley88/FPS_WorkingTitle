@@ -50,8 +50,11 @@ namespace FPSMenuStyle
 
 	TSharedRef<SBorder> Panel(const TSharedRef<SWidget>& Content, const FMargin& Padding = FMargin(24.f));
 
-	/** Several lines: frame, shield and armour, budget use, then each module. */
+	/** Several lines: frame, shield and armour, budget use, the cost to deploy, then each module. */
 	FText DescribeFitting(const FFPSFitting& Fitting);
+
+	/** "1,250 Marks", or "free". */
+	FText DescribePrice(int32 Price);
 
 	/** Why a fitting cannot be used, in a sentence. Empty for EFPSFittingError::None. */
 	FText DescribeFittingError(EFPSFittingError Error);

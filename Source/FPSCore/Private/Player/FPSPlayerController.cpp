@@ -2,6 +2,7 @@
 #include "Player/FPSCharacter.h"
 #include "Player/FPSCharacterMovementComponent.h"
 #include "Command/FPSCommandAbilityDef.h"
+#include "Fitting/FPSProfileSave.h"
 #include "Game/FPSGameMode.h"
 #include "Game/FPSGameState.h"
 #include "Game/FPSPlayerState.h"
@@ -381,6 +382,38 @@ void AFPSPlayerController::PlayerTick(float DeltaTime)
 	Super::PlayerTick(DeltaTime);
 	UpdateSprint();
 	UpdateMenu();
+	UpdateWallet();
+}
+
+void AFPSPlayerController::UpdateWallet()
+{
+	const ULocalPlayer* LocalPlayer = GetLocalPlayer();
+	UFPSMenuSubsystem* Menu = LocalPlayer ? LocalPlayer->GetSubsystem<UFPSMenuSubsystem>() : nullptr;
+	const AFPSPlayerState* FPSPlayer = GetPlayerState<AFPSPlayerState>();
+	if (!Menu || !FPSPlayer)
+	{
+		return;
+	}
+
+	UFPSProfileSave* Profile = Menu->GetProfile();
+	if (!bWalletReported)
+	{
+		bWalletReported = true;
+		ServerReportWallet(Profile->Marks);
+	}
+	else if (FPSPlayer->IsWalletLoaded() && FPSPlayer->GetMarks() != Profile->Marks)
+	{
+		Profile->Marks = FPSPlayer->GetMarks();
+		Menu->SaveProfile();
+	}
+}
+
+void AFPSPlayerController::ServerReportWallet_Implementation(int32 Balance)
+{
+	if (AFPSPlayerState* FPSPlayer = GetPlayerState<AFPSPlayerState>())
+	{
+		FPSPlayer->LoadWallet(Balance);
+	}
 }
 
 void AFPSPlayerController::UpdateMenu()
@@ -434,8 +467,7 @@ void AFPSPlayerController::ServerSelectFitting_Implementation(const FFPSFittingS
 	FFPSFitting Fitting;
 	if (GameMode && FPSPlayer && Spec.ModuleIds.Num() <= MaxModules && UFPSCatalog::Get().ResolveSpec(Spec, Fitting))
 	{
-		// No economy yet, so a fitting costs nothing to lose.
-		GameMode->EquipLoadout(FPSPlayer, Fitting, FFPSLoadout::UnlimitedCopies);
+		GameMode->EquipLoadout(FPSPlayer, Fitting);
 	}
 }
 

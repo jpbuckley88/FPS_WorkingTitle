@@ -10,6 +10,7 @@
 #include "Command/FPSCommandEffect.h"
 #include "Game/FPSObjective.h"
 #include "Deployable/FPSDeployable.h"
+#include "Economy/FPSEconomy.h"
 #include "Player/FPSCharacter.h"
 #include "Player/FPSHUD.h"
 #include "Player/FPSPlayerController.h"
@@ -339,14 +340,17 @@ AActor* AFPSGameMode::ChoosePlayerStart_Implementation(AController* Player)
 	return Super::ChoosePlayerStart_Implementation(Player);
 }
 
-EFPSFittingError AFPSGameMode::EquipLoadout(AFPSPlayerState* Player, const FFPSFitting& Fitting, int32 Copies)
+EFPSFittingError AFPSGameMode::EquipLoadout(AFPSPlayerState* Player, const FFPSFitting& Fitting)
 {
-	const EFPSFittingError Error = UFPSFittingLibrary::ValidateFitting(Fitting, MaxGearTier);
+	EFPSFittingError Error = UFPSFittingLibrary::ValidateFitting(Fitting, MaxGearTier);
 	if (Player && Error == EFPSFittingError::None)
 	{
+		if (!FFPSEconomy::CanAfford(Player->GetMarks(), UFPSFittingLibrary::GetFittingPrice(Fitting)))
+		{
+			return EFPSFittingError::CannotAfford;
+		}
 		FFPSLoadout Loadout;
 		Loadout.Fitting = Fitting;
-		Loadout.Copies = FMath::Max(0, Copies);
 		Player->SetLoadout(Loadout);
 	}
 	return Error;
@@ -366,6 +370,7 @@ void AFPSGameMode::NotifyKilled(AController* Killer, AController* Victim)
 	if (KillerState && KillerState != VictimState && KillerState->GetTeamId() != VictimState->GetTeamId())
 	{
 		KillerState->RecordKill();
+		KillerState->AddMarks(FFPSEconomy::KillReward);
 	}
 
 	const AFPSGameState* FPSGameState = GetGameState<AFPSGameState>();
@@ -435,6 +440,18 @@ void AFPSGameMode::FinishMatch(uint8 WinningTeamId)
 	if (AFPSGameState* FPSGameState = GetGameState<AFPSGameState>())
 	{
 		FPSGameState->SetWinningTeamId(WinningTeamId);
+
+		// Everyone who saw it through is paid, and whoever is still standing keeps their fitting's worth.
+		for (APlayerState* PlayerState : FPSGameState->PlayerArray)
+		{
+			AFPSPlayerState* Player = Cast<AFPSPlayerState>(PlayerState);
+			if (Player && Player->GetTeamId() != AFPSPlayerState::NoTeam)
+			{
+				Player->AddMarks(FFPSEconomy::GetMatchPayout(Player->GetTeamId() == WinningTeamId));
+				Player->RefundDeployedFitting();
+				Player->ForceNetUpdate();
+			}
+		}
 	}
 	UE_LOG(LogFPSCore, Log, TEXT("Match over. Winner: team %d."), WinningTeamId);
 	EndMatch();
@@ -517,4 +534,15 @@ void AFPSGameMode::RestartPlayer(AController* NewPlayer)
 		return;
 	}
 	Super::RestartPlayer(NewPlayer);
+}
+
+void AFPSGameMode::FinishRestartPlayer(AController* NewPlayer, const FRotator& StartRotation)
+{
+	// The pawn exists, so the deploy is going ahead. Charged before the pawn is possessed,
+	// which is when it puts on whatever fitting the player can pay for.
+	if (AFPSPlayerState* Player = NewPlayer ? NewPlayer->GetPlayerState<AFPSPlayerState>() : nullptr)
+	{
+		Player->PayForDeploy();
+	}
+	Super::FinishRestartPlayer(NewPlayer, StartRotation);
 }

@@ -45,10 +45,18 @@ public:
 
 	/**
 	 * Picks a fitting the player built, for the next spawn. The server looks the ids up in its
-	 * own catalogue and refuses a fitting that is invalid or above the match's gear-tier cap.
+	 * own catalogue and refuses a fitting that is invalid, above the match's gear-tier cap or
+	 * more than the player can pay for.
 	 */
 	UFUNCTION(Server, Reliable)
 	void ServerSelectFitting(const FFPSFittingSpec& Spec);
+
+	/**
+	 * Tells the server the balance in the local profile, once, on joining. The server takes it
+	 * on trust: this is the one step a backend that holds the wallets would replace.
+	 */
+	UFUNCTION(Server, Reliable)
+	void ServerReportWallet(int32 Balance);
 
 	/** Asks to spawn at a rally point or spawn beacon, or at base if SpawnPoint is null. */
 	UFUNCTION(Server, Reliable)
@@ -90,6 +98,11 @@ private:
 
 	/** Tells the menu subsystem which screen this player's situation calls for. Local players only. */
 	void UpdateMenu();
+
+	/** Reports the saved balance to the server, then keeps the profile in step with what the server says. Local players only. */
+	void UpdateWallet();
+
+	bool bWalletReported = false;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UInputMappingContext> MappingContext;

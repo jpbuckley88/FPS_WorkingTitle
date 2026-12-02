@@ -1,5 +1,6 @@
 #include "SFPSFittingPicker.h"
 #include "FPSMenuStyle.h"
+#include "Economy/FPSEconomy.h"
 #include "Fitting/FPSCatalog.h"
 #include "Fitting/FPSFittingTypes.h"
 #include "Fitting/FPSProfileSave.h"
@@ -21,6 +22,14 @@ void SFPSFittingPicker::Construct(const FArguments& InArgs)
 		+ SVerticalBox::Slot().AutoHeight()
 		[
 			FPSMenuStyle::Heading(INVTEXT("FITTING"))
+		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 4.f, 0.f, 0.f)
+		[
+			FPSMenuStyle::Text(TAttribute<FText>::CreateLambda([Ctx]()
+			{
+				const AFPSPlayerState* Player = Ctx.GetPlayerState();
+				return Player ? FFPSEconomy::FormatAmount(Player->GetMarks()) : FText::GetEmpty();
+			}), FPSMenuStyle::MutedColour, 11)
 		]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 8.f, 0.f, 0.f)
 		[
@@ -61,9 +70,11 @@ void SFPSFittingPicker::Tick(const FGeometry& AllottedGeometry, const double InC
 
 uint32 SFPSFittingPicker::GetListKey() const
 {
+	// The balance too: it decides which fittings are greyed out.
 	const AFPSGameState* GameState = Context.GetGameState();
-	return HashCombine(GetTypeHash(Context.Menu.IsValid() ? Context.Menu->GetProfileRevision() : 0),
-		GetTypeHash(GameState ? GameState->GetMaxGearTier() : 0));
+	const AFPSPlayerState* Player = Context.GetPlayerState();
+	return HashCombine(HashCombine(GetTypeHash(Context.Menu.IsValid() ? Context.Menu->GetProfileRevision() : 0),
+		GetTypeHash(GameState ? GameState->GetMaxGearTier() : 0)), GetTypeHash(Player ? Player->GetMarks() : 0));
 }
 
 void SFPSFittingPicker::Rebuild()
@@ -89,7 +100,7 @@ void SFPSFittingPicker::Rebuild()
 				TAttribute<bool>::CreateLambda([Ctx, Index]()
 				{
 					const AFPSPlayerState* Player = Ctx.GetPlayerState();
-					return Player && !Player->GetLoadout().HasCopies() && Player->GetStarterIndex() == Index;
+					return Player && !Player->GetLoadout().IsSet() && Player->GetStarterIndex() == Index;
 				}))
 		];
 	}
@@ -101,16 +112,24 @@ void SFPSFittingPicker::Rebuild()
 	}
 	const AFPSGameState* GameState = Context.GetGameState();
 	const int32 MaxTier = GameState ? GameState->GetMaxGearTier() : 0;
+	const AFPSPlayerState* LocalPlayer = Context.GetPlayerState();
+	const int32 Marks = LocalPlayer ? LocalPlayer->GetMarks() : 0;
 	for (const FFPSSavedFitting& Saved : Context.Menu->GetProfile()->Fittings)
 	{
+		// The same checks, in the same order, as AFPSGameMode::EquipLoadout.
 		FFPSFitting Fitting;
 		const bool bResolved = UFPSCatalog::Get().ResolveSpec(Saved.Spec, Fitting);
-		const EFPSFittingError Error = bResolved ? UFPSFittingLibrary::ValidateFitting(Fitting, MaxTier) : EFPSFittingError::EmptyModule;
+		const int32 Price = UFPSFittingLibrary::GetFittingPrice(Fitting);
+		EFPSFittingError Error = bResolved ? UFPSFittingLibrary::ValidateFitting(Fitting, MaxTier) : EFPSFittingError::EmptyModule;
+		if (Error == EFPSFittingError::None && !FFPSEconomy::CanAfford(Marks, Price))
+		{
+			Error = EFPSFittingError::CannotAfford;
+		}
 		const FFPSFittingSpec Spec = Saved.Spec;
 
 		List->AddSlot().AutoHeight().Padding(0.f, 0.f, 0.f, 6.f)
 		[
-			FPSMenuStyle::Button(FText::FromString(Saved.Name),
+			FPSMenuStyle::Button(FText::Format(INVTEXT("{0}   ({1})"), FText::FromString(Saved.Name), FPSMenuStyle::DescribePrice(Price)),
 				FOnClicked::CreateLambda([Ctx, Spec]()
 				{
 					if (AFPSPlayerController* Controller = Ctx.GetController())
@@ -123,7 +142,7 @@ void SFPSFittingPicker::Rebuild()
 				TAttribute<bool>::CreateLambda([Ctx, Spec]()
 				{
 					const AFPSPlayerState* Player = Ctx.GetPlayerState();
-					return Player && Player->GetLoadout().HasCopies() && UFPSCatalog::Get().MakeSpec(Player->GetLoadout().Fitting) == Spec;
+					return Player && Player->GetLoadout().IsSet() && UFPSCatalog::Get().MakeSpec(Player->GetLoadout().Fitting) == Spec;
 				}))
 		];
 		if (Error != EFPSFittingError::None)

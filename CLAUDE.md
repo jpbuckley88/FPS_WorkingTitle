@@ -5,7 +5,7 @@ Original multiplayer FPS. Unreal Engine 5.8 (launcher install), C++ first, art a
 ## Design pillars
 
 1. **Fitting-based loadouts**: suit frames with slots, constrained by two budgets (processor and power). No fixed classes.
-2. **Loss-on-death economy**: each death consumes a copy of the fitting; vehicles are lost when destroyed.
+2. **Loss-on-death economy**: a fitting is paid for in marks, the standard currency, each time the player deploys in it, and is lost when they die; vehicles are lost when destroyed.
 3. **Skill progression** with gear-tier caps per match bracket, so veterans cannot stomp new players.
 4. **Deployable equipment**: player-placed spawns, ammo, repair, scanners.
 5. **Fitted vehicles** called in mid-match.
@@ -24,6 +24,7 @@ The game takes mechanics from the genre but uses its own setting, names, faction
   - `Command/`: hierarchy shape, team roster (pure data keyed by player id), command ability definitions
   - `Infrastructure/`: map structures and the world subsystem that tracks them
   - `Fitting/`: frame and module definitions, fitting validation, the gear catalogue (`UFPSCatalog`, stable ids for every frame and module) and the local profile save (`UFPSProfileSave`)
+  - `Economy/`: the rules of the standard currency, marks (`FFPSEconomy`, pure: rewards, the starting balance, what a balance can afford). The currency is named in one place, `FFPSEconomy::GetCurrencyName`
   - `Combat/`: shield/armour vitals (pure data), health component, weapon component (server-side hitscan, limited reserve ammo), equipment component
   - `Deployable/`: player-placed equipment (spawn beacon, ammo kit, repair kit, scanner)
   - `Player/`: character, movement component (`UFPSCharacterMovementComponent`: client-predicted sprint, crouch-slide, stamina and aim-down-sights (right mouse; the aim key travels in the move flags like sprint, and `fps.ForceAim 1` holds the sights up for unattended runs); stamina rules are pure data in `FFPSStamina`), player controller (input actions and key bindings built in code), canvas placeholder HUD
@@ -53,7 +54,8 @@ Main menu, then host or join, faction select, deploy screen, play; dying returns
 - **Front end**: the game boots into `/Engine/Maps/Entry` with `?game=Menu` (`AFPSMenuGameMode`), set in `Config/DefaultEngine.ini`; there is no menu map asset. Host and Join travel with `TRAVEL_Absolute`. Launching straight into a map (PIE, or a map on the command line) skips the front end.
 - **Factions are match sides**: each team is given a `UFPSFactionDef`, and choosing a faction chooses the team. The server refuses a join that would leave that side more than `MaxTeamImbalance` ahead. Changing faction while alive counts as a death and has a cooldown.
 - **Deploying**: nothing spawns until the player asks (`AFPSGameMode::RequestDeploy`), choosing base, their squad's rally point, or a spawn beacon owned by them or a squad mate. `?AutoDeploy=1` (or `bAutoDeploy` on the game mode) restores automatic team assignment and timed respawns with no menus, for quick or headless runs.
-- **Fittings**: the three starters plus fittings built in the editor screen and saved to the local profile. The client sends catalogue ids (`FFPSFittingSpec`); the server resolves and validates them itself. There is no economy yet, so everything is free and custom fittings have unlimited copies (`FFPSLoadout::UnlimitedCopies`).
+- **Fittings**: the three starters plus fittings built in the editor screen and saved to the local profile. The client sends catalogue ids (`FFPSFittingSpec`); the server resolves and validates them itself.
+- **Marks**: the starter gear is free; every other frame and module has a `Price`, and a fitting costs the sum (`UFPSFittingLibrary::GetFittingPrice`). The server charges it as the player deploys (`AFPSPlayerState::PayForDeploy`, from `AFPSGameMode::FinishRestartPlayer`); a player who cannot pay is put back on their starter, and the picker greys the fitting out by the same rule (`FFPSEconomy::CanAfford`). Kills, captures and finishing a match pay marks, and a player alive at the end is refunded the fitting they are wearing. The balance replicates to its owner only. There is no backend, so it is saved in the local profile and reported to the server on joining (`AFPSPlayerController::ServerReportWallet`), which takes it on trust; that RPC is the one step a backend would replace. All the numbers are placeholders.
 - Menu clients ask through Server RPCs on `AFPSPlayerController`; anything a screen greys out must be decided by the same pure rule the server enforces.
 
 ## Build and test

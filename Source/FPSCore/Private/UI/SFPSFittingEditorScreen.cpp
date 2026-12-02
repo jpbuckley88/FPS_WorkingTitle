@@ -128,9 +128,11 @@ void SFPSFittingEditorScreen::Construct(const FArguments& InArgs)
 						[
 							FPSMenuStyle::Text(TAttribute<FText>::CreateLambda([this]()
 							{
-								const FFPSFittingStats Stats = UFPSFittingLibrary::GetFittingStats(Draft.ToFitting());
-								return FText::Format(INVTEXT("Shield {0}    Armour {1}"),
-									FText::AsNumber(FMath::RoundToInt(Stats.MaxShield)), FText::AsNumber(FMath::RoundToInt(Stats.MaxArmor)));
+								const FFPSFitting Fitting = Draft.ToFitting();
+								const FFPSFittingStats Stats = UFPSFittingLibrary::GetFittingStats(Fitting);
+								return FText::Format(INVTEXT("Shield {0}    Armour {1}\nEach deploy: {2}"),
+									FText::AsNumber(FMath::RoundToInt(Stats.MaxShield)), FText::AsNumber(FMath::RoundToInt(Stats.MaxArmor)),
+									FPSMenuStyle::DescribePrice(UFPSFittingLibrary::GetFittingPrice(Fitting)));
 							}))
 						]
 						+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 6.f, 0.f, 0.f)
@@ -279,8 +281,8 @@ void SFPSFittingEditorScreen::RebuildFrames()
 		FrameList->AddSlot().AutoHeight().Padding(0.f, 0.f, 0.f, 6.f)
 		[
 			FPSMenuStyle::Button(
-				FText::Format(INVTEXT("{0}   ({1} processor, {2} power)"), Frame->DisplayName,
-					FText::AsNumber(Frame->ProcessorCapacity), FText::AsNumber(Frame->PowerCapacity)),
+				FText::Format(INVTEXT("{0}   ({1} processor, {2} power, {3})"), Frame->DisplayName,
+					FText::AsNumber(Frame->ProcessorCapacity), FText::AsNumber(Frame->PowerCapacity), FPSMenuStyle::DescribePrice(Frame->Price)),
 				FOnClicked::CreateLambda([this, Frame]()
 				{
 					Draft.SetFrame(Frame);
@@ -356,8 +358,8 @@ void SFPSFittingEditorScreen::RebuildModules()
 	for (UFPSModuleDef* Module : Choices)
 	{
 		const FText Tier = Module->Tier > 1 ? FText::Format(INVTEXT(", tier {0}"), FText::AsNumber(Module->Tier)) : FText::GetEmpty();
-		AddChoice(FText::Format(INVTEXT("{0}   ({1} processor, {2} power{3})"), Module->DisplayName,
-			FText::AsNumber(Module->ProcessorCost), FText::AsNumber(Module->PowerCost), Tier), Module);
+		AddChoice(FText::Format(INVTEXT("{0}   ({1} processor, {2} power{3}, {4})"), Module->DisplayName,
+			FText::AsNumber(Module->ProcessorCost), FText::AsNumber(Module->PowerCost), Tier, FPSMenuStyle::DescribePrice(Module->Price)), Module);
 	}
 }
 

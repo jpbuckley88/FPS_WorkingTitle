@@ -282,23 +282,15 @@ bool FFPSLoadoutTest::RunTest(const FString& Parameters)
 	Plate->ArmorBonus = 60.f;
 
 	FFPSLoadout Loadout;
-	TestFalse(TEXT("empty loadout has no copies"), Loadout.HasCopies());
+	TestFalse(TEXT("empty loadout is not set"), Loadout.IsSet());
 	Loadout.Fitting.Frame = Frame;
 	Loadout.Fitting.Modules = { Extender, Plate };
-	Loadout.Copies = 2;
+	TestTrue(TEXT("loadout with a frame is set"), Loadout.IsSet());
 
 	const FFPSFittingStats Stats = UFPSFittingLibrary::GetFittingStats(Loadout.Fitting);
 	TestEqual(TEXT("shield = base + bonus"), Stats.MaxShield, 120.f);
 	TestEqual(TEXT("armour = base + bonus"), Stats.MaxArmor, 180.f);
 	TestNull(TEXT("no primary weapon fitted"), UFPSFittingLibrary::GetPrimaryWeapon(Loadout.Fitting));
-
-	// Each death consumes a copy; at zero the fitting is gone.
-	TestTrue(TEXT("has copies"), Loadout.HasCopies());
-	TestEqual(TEXT("first death"), Loadout.ConsumeCopy(), 1);
-	TestTrue(TEXT("one copy left"), Loadout.HasCopies());
-	TestEqual(TEXT("second death"), Loadout.ConsumeCopy(), 0);
-	TestFalse(TEXT("out of copies"), Loadout.HasCopies());
-	TestEqual(TEXT("never goes negative"), Loadout.ConsumeCopy(), 0);
 	return true;
 }
 

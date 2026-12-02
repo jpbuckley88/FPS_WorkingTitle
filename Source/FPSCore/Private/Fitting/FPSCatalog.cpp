@@ -17,13 +17,14 @@ UFPSFrameDef* UFPSCatalog::AddFrame(const TCHAR* Id, const TCHAR* ObjectName, co
 }
 
 template <typename DefType>
-DefType* UFPSCatalog::AddModule(const TCHAR* Id, const TCHAR* ObjectName, const FText& DisplayName, EFPSSlotType SlotType, int32 Processor, int32 Power)
+DefType* UFPSCatalog::AddModule(const TCHAR* Id, const TCHAR* ObjectName, const FText& DisplayName, EFPSSlotType SlotType, int32 Processor, int32 Power, int32 Price)
 {
 	DefType* Module = CreateDefaultSubobject<DefType>(ObjectName);
 	Module->DisplayName = DisplayName;
 	Module->SlotType = SlotType;
 	Module->ProcessorCost = Processor;
 	Module->PowerCost = Power;
+	Module->Price = Price;
 	OwnModules.Add(Module);
 	OwnModuleIds.Add(Id);
 	return Module;
@@ -37,6 +38,7 @@ UFPSCatalog::UFPSCatalog()
 	Pathfinder->PowerCapacity = 60;
 	Pathfinder->BaseShield = 150.f;
 	Pathfinder->BaseArmor = 80.f;
+	Pathfinder->Price = 900;
 	Pathfinder->Slots.Add(EFPSSlotType::Equipment, 2);
 	Pathfinder->Slots.Add(EFPSSlotType::High, 2);
 	Pathfinder->Slots.Add(EFPSSlotType::Low, 1);
@@ -47,11 +49,12 @@ UFPSCatalog::UFPSCatalog()
 	Bulwark->PowerCapacity = 45;
 	Bulwark->BaseShield = 60.f;
 	Bulwark->BaseArmor = 300.f;
+	Bulwark->Price = 1200;
 	Bulwark->Slots.Add(EFPSSlotType::Equipment, 1);
 	Bulwark->Slots.Add(EFPSSlotType::High, 1);
 	Bulwark->Slots.Add(EFPSSlotType::Low, 3);
 
-	UFPSWeaponDef* Longarm = AddModule<UFPSWeaponDef>(TEXT("Weapon.Longarm"), TEXT("Longarm"), INVTEXT("Longarm"), EFPSSlotType::Primary, 35, 8);
+	UFPSWeaponDef* Longarm = AddModule<UFPSWeaponDef>(TEXT("Weapon.Longarm"), TEXT("Longarm"), INVTEXT("Longarm"), EFPSSlotType::Primary, 35, 8, 600);
 	Longarm->Damage = 60.f;
 	Longarm->RoundsPerMinute = 180.f;
 	Longarm->SpreadDegrees = 0.1f;
@@ -59,21 +62,21 @@ UFPSCatalog::UFPSCatalog()
 	Longarm->MaxReserveAmmo = 50;
 	Longarm->bAutomatic = false;
 
-	AddModule<UFPSModuleDef>(TEXT("Module.ShieldExtender"), TEXT("ShieldExtender"), INVTEXT("Shield Extender"), EFPSSlotType::High, 20, 10)
+	AddModule<UFPSModuleDef>(TEXT("Module.ShieldExtender"), TEXT("ShieldExtender"), INVTEXT("Shield Extender"), EFPSSlotType::High, 20, 10, 150)
 		->ShieldBonus = 40.f;
-	AddModule<UFPSModuleDef>(TEXT("Module.ShieldBooster"), TEXT("ShieldBooster"), INVTEXT("Shield Booster"), EFPSSlotType::High, 35, 18)
+	AddModule<UFPSModuleDef>(TEXT("Module.ShieldBooster"), TEXT("ShieldBooster"), INVTEXT("Shield Booster"), EFPSSlotType::High, 35, 18, 300)
 		->ShieldBonus = 70.f;
 
 	// The one tier 2 item, so a tier-capped match has something to keep out.
-	UFPSModuleDef* BoosterMk2 = AddModule<UFPSModuleDef>(TEXT("Module.ShieldBoosterMk2"), TEXT("ShieldBoosterMk2"), INVTEXT("Shield Booster Mk2"), EFPSSlotType::High, 40, 20);
+	UFPSModuleDef* BoosterMk2 = AddModule<UFPSModuleDef>(TEXT("Module.ShieldBoosterMk2"), TEXT("ShieldBoosterMk2"), INVTEXT("Shield Booster Mk2"), EFPSSlotType::High, 40, 20, 650);
 	BoosterMk2->ShieldBonus = 110.f;
 	BoosterMk2->Tier = 2;
 
-	AddModule<UFPSModuleDef>(TEXT("Module.ArmourPlate"), TEXT("ArmourPlate"), INVTEXT("Armour Plate"), EFPSSlotType::Low, 10, 5)
+	AddModule<UFPSModuleDef>(TEXT("Module.ArmourPlate"), TEXT("ArmourPlate"), INVTEXT("Armour Plate"), EFPSSlotType::Low, 10, 5, 120)
 		->ArmorBonus = 60.f;
 
 	// More armour than a plate, at the cost of some shield and a lot of power.
-	UFPSModuleDef* Reactive = AddModule<UFPSModuleDef>(TEXT("Module.ReactivePlate"), TEXT("ReactivePlate"), INVTEXT("Reactive Plate"), EFPSSlotType::Low, 15, 12);
+	UFPSModuleDef* Reactive = AddModule<UFPSModuleDef>(TEXT("Module.ReactivePlate"), TEXT("ReactivePlate"), INVTEXT("Reactive Plate"), EFPSSlotType::Low, 15, 12, 280);
 	Reactive->ArmorBonus = 100.f;
 	Reactive->ShieldBonus = -20.f;
 }

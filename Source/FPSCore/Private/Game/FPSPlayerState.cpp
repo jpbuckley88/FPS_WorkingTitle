@@ -1,5 +1,6 @@
 #include "Game/FPSPlayerState.h"
 #include "Deployable/FPSDeployable.h"
+#include "Economy/FPSEconomy.h"
 #include "Net/UnrealNetwork.h"
 
 void AFPSPlayerState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -13,6 +14,57 @@ void AFPSPlayerState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 	DOREPLIFETIME(AFPSPlayerState, StarterIndex);
 	DOREPLIFETIME(AFPSPlayerState, NextDeployServerTime);
 	DOREPLIFETIME(AFPSPlayerState, NextTeamSwitchServerTime);
+
+	// Nobody else's business.
+	DOREPLIFETIME_CONDITION(AFPSPlayerState, Marks, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(AFPSPlayerState, bWalletLoaded, COND_OwnerOnly);
+}
+
+void AFPSPlayerState::LoadWallet(int32 SavedBalance)
+{
+	if (HasAuthority() && !bWalletLoaded)
+	{
+		bWalletLoaded = true;
+		Marks = FFPSEconomy::Add(Marks, FFPSEconomy::ClampBalance(SavedBalance));
+		ForceNetUpdate();
+	}
+}
+
+void AFPSPlayerState::AddMarks(int32 Amount)
+{
+	if (HasAuthority())
+	{
+		Marks = FFPSEconomy::Add(Marks, Amount);
+	}
+}
+
+void AFPSPlayerState::PayForDeploy()
+{
+	if (!HasAuthority())
+	{
+		return;
+	}
+
+	DropUnaffordableLoadout();
+	DeployedValue = Loadout.IsSet() ? UFPSFittingLibrary::GetFittingPrice(Loadout.Fitting) : 0;
+	FFPSEconomy::TrySpend(Marks, DeployedValue);
+}
+
+void AFPSPlayerState::RefundDeployedFitting()
+{
+	if (HasAuthority())
+	{
+		Marks = FFPSEconomy::Add(Marks, DeployedValue);
+		DeployedValue = 0;
+	}
+}
+
+void AFPSPlayerState::DropUnaffordableLoadout()
+{
+	if (Loadout.IsSet() && !FFPSEconomy::CanAfford(Marks, UFPSFittingLibrary::GetFittingPrice(Loadout.Fitting)))
+	{
+		Loadout = FFPSLoadout();
+	}
 }
 
 void AFPSPlayerState::SetNextDeployServerTime(float Time)
@@ -34,7 +86,7 @@ void AFPSPlayerState::SetNextTeamSwitchServerTime(float Time)
 
 FFPSFitting AFPSPlayerState::GetActiveFitting() const
 {
-	if (Loadout.HasCopies())
+	if (Loadout.IsSet())
 	{
 		return Loadout.Fitting;
 	}
@@ -44,7 +96,7 @@ FFPSFitting AFPSPlayerState::GetActiveFitting() const
 
 FText AFPSPlayerState::GetActiveFittingName() const
 {
-	if (Loadout.HasCopies())
+	if (Loadout.IsSet())
 	{
 		return Loadout.Fitting.Frame->DisplayName;
 	}
@@ -121,7 +173,8 @@ void AFPSPlayerState::RecordDeath()
 	if (HasAuthority())
 	{
 		++Deaths;
-		Loadout.ConsumeCopy();
+		DeployedValue = 0;
+		DropUnaffordableLoadout();
 	}
 }
 
