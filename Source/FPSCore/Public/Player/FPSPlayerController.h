@@ -4,6 +4,7 @@
 #include "GameFramework/PlayerController.h"
 #include "Engine/NetSerialization.h"
 #include "Fitting/FPSCatalog.h"
+#include "Game/FPSCallouts.h"
 #include "FPSPlayerController.generated.h"
 
 class UInputAction;
@@ -66,6 +67,30 @@ public:
 	UFUNCTION(Server, Reliable)
 	void ServerUseCommandAbility(const UFPSCommandAbilityDef* Ability, FVector_NetQuantize TargetLocation);
 
+	/**
+	 * The callout key: makes a callout of the given type at Location, or for an enemy on the
+	 * Target seen at Location. The server checks the caller can see it, then tells the team
+	 * (an enemy) or the squad (anything else). A request for ammo or repairs goes on the caller.
+	 */
+	UFUNCTION(Server, Reliable)
+	void ServerCallOut(EFPSCalloutType Type, FVector_NetQuantize Location, AActor* Target);
+
+	/** True while the callout key is held long enough to bring the wheel up. Local players only. */
+	bool IsCalloutWheelOpen() const { return bCalloutWheelOpen; }
+
+	/** Where the wheel's cursor is, from its centre, in pixels with Y down the screen. */
+	const FVector2D& GetCalloutWheelCursor() const { return CalloutWheelCursor; }
+
+	/** A callout this player is meant to see. */
+	UFUNCTION(Client, Reliable)
+	void ClientReceiveCallout(const FFPSCallout& Callout);
+
+	/** Callouts to draw for this player, with the finished ones dropped. Local players only. */
+	const TArray<FFPSCallout>& GetCallouts();
+
+	/** True for a living enemy soldier or an enemy deployable: the things that can be marked. */
+	static bool IsCalloutTarget(const AActor* Actor, uint8 CallerTeamId);
+
 protected:
 	virtual void SetupInputComponent() override;
 
@@ -91,7 +116,18 @@ private:
 	void EquipmentPressed();
 	void EquipmentReleased();
 	void NextEquipmentPressed();
+	void CalloutPressed();
+	void CalloutReleased();
 	void MenuPressed();
+
+	/** Opens the callout wheel once the key has been held long enough. Local players only. */
+	void UpdateCalloutWheel();
+
+	/**
+	 * Asks the server for a callout where the player is looking. With no type given it is
+	 * whatever is under the crosshair: an enemy, or else the place.
+	 */
+	void CallOutAtAim(TOptional<EFPSCalloutType> Type);
 
 	/** Passes the sprint key on to the pawn's movement. Local players only. */
 	void UpdateSprint();
@@ -103,6 +139,23 @@ private:
 	void UpdateWallet();
 
 	bool bWalletReported = false;
+
+	/** What this player has been told about. Local players only. */
+	FFPSCalloutBoard Callouts;
+
+	/** Server world time of this player's last callout. */
+	double LastCalloutTime = -1000.0;
+
+	/** The callout key is down, since this real time. */
+	bool bCalloutHeld = false;
+	double CalloutPressTime = 0.0;
+
+	/** While the wheel is open the mouse moves its cursor instead of the view. */
+	bool bCalloutWheelOpen = false;
+	FVector2D CalloutWheelCursor = FVector2D::ZeroVector;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> CalloutAction;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UInputMappingContext> MappingContext;

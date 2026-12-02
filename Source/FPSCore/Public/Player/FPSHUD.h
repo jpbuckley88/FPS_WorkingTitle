@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/HUD.h"
+#include "Game/FPSCallouts.h"
 #include "FPSHUD.generated.h"
 
 /** Canvas-drawn placeholder HUD: crosshair, vitals, ammo, reserves, abilities, markers and minimap. To be replaced with UMG. */
@@ -19,9 +20,16 @@ private:
 	/**
 	 * Top-right minimap centred on the player with their facing up. Shows teammates,
 	 * structures, objectives and friendly deployables, plus enemies who are revealed by
-	 * recon or a scanner (live) or who have just fired (a fading ping where they shot from).
+	 * recon or a scanner (live) or who have just fired (a fading ping where they shot from),
+	 * and the callouts made with the callout key.
 	 */
 	void DrawMinimap();
+
+	/** The wheel of callouts, in the middle of the screen while the callout key is held. */
+	void DrawCalloutWheel();
+
+	/** The colour of a callout's marker, on the HUD, the minimap and the wheel. */
+	static FLinearColor GetCalloutColour(EFPSCalloutType Type);
 
 	/** Friendly, enemy or neutral, by who holds it. */
 	FLinearColor GetObjectiveColour(const class AFPSObjective& Objective) const;

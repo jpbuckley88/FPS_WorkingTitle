@@ -207,6 +207,67 @@ void AFPSHUD::DrawHUD()
 		}
 	}
 
+	// Callouts: a squad mate's marker in its type's colour, pinned to the screen edge when out
+	// of view, and enemies in a red box that follows a marked target.
+	if (AFPSPlayerController* Controller = Cast<AFPSPlayerController>(PlayerOwner))
+	{
+		FVector ViewLocation;
+		FRotator ViewRotation;
+		PlayerOwner->GetPlayerViewPoint(ViewLocation, ViewRotation);
+		const float Margin = 40.f;
+
+		for (const FFPSCallout& Callout : Controller->GetCallouts())
+		{
+			const bool bEnemy = Callout.Type == EFPSCalloutType::Enemy;
+			const FVector World = Callout.GetCurrentLocation() + FVector(0., 0., bEnemy ? 110. : 30.);
+			const FLinearColor Color = GetCalloutColour(Callout.Type);
+			const FString Distance = FString::Printf(TEXT("%.0f m"), FVector::Dist(World, Character->GetActorLocation()) / 100.);
+			// A plain place and a marked enemy need no words; the rest say what they are.
+			const FString Range = Callout.Type == EFPSCalloutType::Location || Callout.bTracksTarget ? Distance
+				: FString::Printf(TEXT("%s  %s"), *FFPSCalloutRules::GetDisplayName(Callout.Type).ToString().ToUpper(), *Distance);
+
+			FVector Screen = Canvas->Project(World);
+			const bool bInView = Screen.Z > 0. && Screen.X >= Margin && Screen.X <= W - Margin && Screen.Y >= Margin && Screen.Y <= H - Margin;
+			if (!bInView)
+			{
+				if (Callout.bTracksTarget)
+				{
+					continue;
+				}
+				// Towards it from the centre of the screen, out to the margin.
+				const FVector Local = ViewRotation.UnrotateVector(World - ViewLocation);
+				FVector2D Direction(Local.Y, -Local.Z);
+				if (!Direction.Normalize())
+				{
+					Direction = FVector2D(0., 1.);
+				}
+				const double Reach = FMath::Min(
+					(W * 0.5 - Margin) / FMath::Max(FMath::Abs(Direction.X), UE_KINDA_SMALL_NUMBER),
+					(H * 0.5 - Margin) / FMath::Max(FMath::Abs(Direction.Y), UE_KINDA_SMALL_NUMBER));
+				Screen.X = W * 0.5 + Direction.X * Reach;
+				Screen.Y = H * 0.5 + Direction.Y * Reach;
+			}
+
+			const float X = static_cast<float>(Screen.X);
+			const float Y = static_cast<float>(Screen.Y);
+			if (bEnemy)
+			{
+				const float Box = 9.f;
+				DrawRect(Color, X - Box, Y - Box, Box * 2.f, 2.f);
+				DrawRect(Color, X - Box, Y + Box - 2.f, Box * 2.f, 2.f);
+				DrawRect(Color, X - Box, Y - Box, 2.f, Box * 2.f);
+				DrawRect(Color, X + Box - 2.f, Y - Box, 2.f, Box * 2.f);
+				DrawText(Range, Color, X - 16.f, Y - Box - 18.f, nullptr, 1.f);
+			}
+			else
+			{
+				DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.6f), X - 7.f, Y - 7.f, 14.f, 14.f);
+				DrawRect(Color, X - 5.f, Y - 5.f, 10.f, 10.f);
+				DrawText(Range, Color, X - 16.f, Y + 9.f, nullptr, 1.f);
+			}
+		}
+	}
+
 	// Structure markers: friendly blue, enemy red, offline grey. Far ones collapse to a dot
 	// unless the player is looking at them, so labels do not pile up.
 	if (const UFPSInfrastructureSubsystem* Structures = GetWorld()->GetSubsystem<UFPSInfrastructureSubsystem>())
@@ -290,6 +351,8 @@ void AFPSHUD::DrawHUD()
 		}
 	}
 
+	DrawCalloutWheel();
+
 	// Crosshair.
 	const float CX = W * 0.5f;
 	const float CY = H * 0.5f;
@@ -318,6 +381,67 @@ void AFPSHUD::DrawHUD()
 			: FString::Printf(TEXT("%d / %d"), Weapon->GetAmmoInMagazine(), Weapon->GetReserveAmmo());
 		DrawText(Ammo, FLinearColor::White, W - 200.f, H - 72.f, nullptr, 2.f);
 		DrawText(Def->DisplayName.ToString(), FLinearColor::White, W - 200.f, H - 40.f, nullptr, 1.f);
+	}
+}
+
+FLinearColor AFPSHUD::GetCalloutColour(EFPSCalloutType Type)
+{
+	switch (Type)
+	{
+	case EFPSCalloutType::Enemy: return FLinearColor(1.f, 0.2f, 0.2f);
+	case EFPSCalloutType::Attack: return FLinearColor(1.f, 0.55f, 0.1f);
+	case EFPSCalloutType::Defend: return FLinearColor(0.3f, 0.7f, 1.f);
+	case EFPSCalloutType::NeedAmmo:
+	case EFPSCalloutType::NeedRepair: return FLinearColor(1.f, 0.9f, 0.2f);
+	default: return FLinearColor(0.3f, 1.f, 0.4f);
+	}
+}
+
+void AFPSHUD::DrawCalloutWheel()
+{
+	const AFPSPlayerController* Controller = Cast<AFPSPlayerController>(PlayerOwner);
+	if (!Controller || !Controller->IsCalloutWheelOpen())
+	{
+		return;
+	}
+
+	const float CX = Canvas->ClipX * 0.5f;
+	const float CY = Canvas->ClipY * 0.5f;
+	const float Ring = static_cast<float>(FFPSCalloutWheel::CursorRadius);
+	const float Backing = Ring + 110.f;
+	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.45f), CX - Backing, CY - Backing * 0.75f, Backing * 2.f, Backing * 1.5f);
+
+	// The options in a ring, the one under the cursor lit in its marker's colour.
+	const FVector2D Cursor = Controller->GetCalloutWheelCursor();
+	const int32 Selection = FFPSCalloutWheel::GetSelection(Cursor);
+	const TConstArrayView<EFPSCalloutType> Options = FFPSCalloutWheel::GetOptions();
+	for (int32 Index = 0; Index < Options.Num(); ++Index)
+	{
+		const bool bSelected = Index == Selection;
+		const FString Label = FFPSCalloutRules::GetDisplayName(Options[Index]).ToString();
+		const float Scale = bSelected ? 1.5f : 1.2f;
+		float LabelW = 0.f;
+		float LabelH = 0.f;
+		GetTextSize(Label, LabelW, LabelH, nullptr, Scale);
+
+		const FVector2D At = FVector2D(CX, CY) + FFPSCalloutWheel::GetDirection(Index) * Ring;
+		const FLinearColor Color = GetCalloutColour(Options[Index]);
+		DrawText(Label, bSelected ? Color : FLinearColor(0.7f, 0.7f, 0.7f),
+			static_cast<float>(At.X) - LabelW * 0.5f, static_cast<float>(At.Y) - LabelH * 0.5f, nullptr, Scale);
+		if (bSelected)
+		{
+			DrawRect(Color, static_cast<float>(At.X) - LabelW * 0.5f, static_cast<float>(At.Y) + LabelH * 0.5f + 2.f, LabelW, 2.f);
+		}
+	}
+
+	// The cursor, on a line from the centre.
+	const float X = CX + static_cast<float>(Cursor.X);
+	const float Y = CY + static_cast<float>(Cursor.Y);
+	DrawLine(CX, CY, X, Y, FLinearColor(1.f, 1.f, 1.f, 0.5f));
+	DrawRect(FLinearColor::White, X - 3.f, Y - 3.f, 6.f, 6.f);
+	if (Selection == INDEX_NONE)
+	{
+		DrawText(TEXT("release to cancel"), FLinearColor(0.7f, 0.7f, 0.7f), CX - 52.f, CY + 14.f, nullptr, 1.f);
 	}
 }
 
@@ -439,6 +563,28 @@ void AFPSHUD::DrawMinimap()
 			{
 				const float Alpha = 1.f - FMath::Clamp(static_cast<float>((Now - Ping.Time) / UFPSPingSubsystem::PingLifetime), 0.f, 1.f);
 				Dot(At, 9.f, FLinearColor(Enemy.R, Enemy.G, Enemy.B, Alpha));
+			}
+		}
+	}
+
+	// Callouts: a cross in the marker's colour, pinned to the edge when out of range, and a dot on each marked enemy.
+	if (AFPSPlayerController* Controller = Cast<AFPSPlayerController>(PlayerOwner))
+	{
+		for (const FFPSCallout& Callout : Controller->GetCallouts())
+		{
+			if (!ToMap(Callout.GetCurrentLocation(), !Callout.bTracksTarget, At))
+			{
+				continue;
+			}
+			if (Callout.bTracksTarget)
+			{
+				Dot(At, 7.f, Enemy);
+			}
+			else
+			{
+				const FLinearColor Color = GetCalloutColour(Callout.Type);
+				DrawLine(At.X - 5.f, At.Y - 5.f, At.X + 5.f, At.Y + 5.f, Color, 2.f);
+				DrawLine(At.X - 5.f, At.Y + 5.f, At.X + 5.f, At.Y - 5.f, Color, 2.f);
 			}
 		}
 	}
