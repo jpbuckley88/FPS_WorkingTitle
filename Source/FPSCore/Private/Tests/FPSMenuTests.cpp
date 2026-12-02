@@ -217,6 +217,9 @@ bool FFPSTravelTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("host 16"), FFPSTravel::BuildHostURL(TEXT("/Game/Maps/TestRange"), 16), FString(TEXT("/Game/Maps/TestRange?listen?TeamSize=16")));
 	TestEqual(TEXT("host 64"), FFPSTravel::BuildHostURL(TEXT("/Game/Maps/TestRange"), 64), FString(TEXT("/Game/Maps/TestRange?listen?TeamSize=64")));
 
+	TestEqual(TEXT("16v16 map"), FString(FFPSTravel::GetMatchMap(16)), FString(TEXT("/Game/Maps/Shipyard")));
+	TestEqual(TEXT("64v64 map"), FString(FFPSTravel::GetMatchMap(64)), FString(TEXT("/Game/Maps/TestRange")));
+
 	FString URL;
 	TestTrue(TEXT("ipv4"), FFPSTravel::ParseJoinAddress(TEXT("192.168.1.20"), URL));
 	TestEqual(TEXT("ipv4 unchanged"), URL, FString(TEXT("192.168.1.20")));

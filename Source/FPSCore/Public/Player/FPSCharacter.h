@@ -33,6 +33,7 @@ public:
 	virtual void PossessedBy(AController* NewController) override;
 	virtual void Tick(float DeltaSeconds) override;
 	virtual float TakeDamage(float DamageAmount, const FDamageEvent& DamageEvent, AController* EventInstigator, AActor* DamageCauser) override;
+	virtual void FellOutOfWorld(const UDamageType& DamageType) override;
 
 	/** Server only. Sets shield, armour and weapon from the fitting. */
 	void ApplyFitting(const FFPSFitting& Fitting);

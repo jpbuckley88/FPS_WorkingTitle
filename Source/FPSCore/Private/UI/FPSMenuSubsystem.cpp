@@ -142,7 +142,7 @@ void UFPSMenuSubsystem::HostMatch(int32 TeamSize)
 		SetFrontEndMessage(FText::GetEmpty(), false);
 
 		// Absolute, so none of the front end's URL options (its game mode) carry into the match.
-		Controller->ClientTravel(FFPSTravel::BuildHostURL(FFPSTravel::GetDefaultMatchMap(), TeamSize), TRAVEL_Absolute);
+		Controller->ClientTravel(FFPSTravel::BuildHostURL(FFPSTravel::GetMatchMap(TeamSize), TeamSize), TRAVEL_Absolute);
 	}
 }
 

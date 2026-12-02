@@ -5,8 +5,8 @@
 /** Builds and checks the travel URLs the main menu uses. Pure, so it is unit tested directly. */
 struct FPSCORE_API FFPSTravel
 {
-	/** The map a hosted match is played on, until there is a map list to choose from. */
-	static const TCHAR* GetDefaultMatchMap();
+	/** The map a hosted match of this size is played on, until there is a map list to choose from. */
+	static const TCHAR* GetMatchMap(int32 TeamSize);
 
 	/** URL that starts a listen server on the map for the given team size. */
 	static FString BuildHostURL(const FString& Map, int32 TeamSize);

@@ -201,6 +201,20 @@ void AFPSCharacter::KillSelf()
 	}
 }
 
+void AFPSCharacter::FellOutOfWorld(const UDamageType& DamageType)
+{
+	// Below the map's KillZ (into the sea, say). A death like any other, so it costs a reserve
+	// and returns the player to the deploy screen, rather than the pawn just vanishing.
+	if (HasAuthority() && !bDead)
+	{
+		KillSelf();
+	}
+	else
+	{
+		Super::FellOutOfWorld(DamageType);
+	}
+}
+
 void AFPSCharacter::Die(AController* Killer)
 {
 	if (bDead)
