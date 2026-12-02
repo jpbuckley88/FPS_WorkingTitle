@@ -45,6 +45,24 @@ int32 FFPSTeamBalance::PickAuto(TConstArrayView<int32> Counts, int32 Capacity)
 	return Best;
 }
 
+int32 FFPSTeamBalance::PickAutoWithCompanions(TConstArrayView<int32> Counts, int32 Capacity, TConstArrayView<int32> Companions, int32 MaxImbalance)
+{
+	int32 Best = INDEX_NONE;
+	for (int32 Index = 0; Index < Counts.Num(); ++Index)
+	{
+		if (!Companions.IsValidIndex(Index) || Companions[Index] <= 0 || !CanJoin(Counts, Capacity, Index, INDEX_NONE, MaxImbalance))
+		{
+			continue;
+		}
+		if (Best == INDEX_NONE || Companions[Index] > Companions[Best]
+			|| (Companions[Index] == Companions[Best] && Counts[Index] < Counts[Best]))
+		{
+			Best = Index;
+		}
+	}
+	return Best != INDEX_NONE ? Best : PickAuto(Counts, Capacity);
+}
+
 bool FFPSSpawnRules::CanUse(const FFPSSpawnPointInfo& Point, uint8 TeamId, int32 SquadIndex, int32 PlayerId)
 {
 	if (TeamId == NoTeam)

@@ -65,8 +65,14 @@ public:
 	 */
 	bool CanPlayerJoinTeam(const AFPSPlayerState* Player, uint8 TeamId) const;
 
-	/** The team auto-assign would pick, or AFPSPlayerState::NoTeam (255) if all are full. */
-	uint8 PickAutoTeam() const;
+	/**
+	 * The team auto-assign would pick for the player, or AFPSPlayerState::NoTeam (255) if all are
+	 * full: the side their clan mates are on if the balance rule allows it, otherwise the smallest.
+	 */
+	uint8 PickAutoTeam(const AFPSPlayerState* Player) const;
+
+	/** How many of the player's clan mates are on the team. Works on server and clients. */
+	int32 CountClanMates(const AFPSPlayerState* Player, uint8 TeamId) const;
 
 private:
 	UPROPERTY(Replicated)

@@ -73,10 +73,29 @@ bool AFPSGameState::CanPlayerJoinTeam(const AFPSPlayerState* Player, uint8 TeamI
 		FindTeamIndex(Teams, Player->GetTeamId()), MaxTeamImbalance);
 }
 
-uint8 AFPSGameState::PickAutoTeam() const
+int32 AFPSGameState::CountClanMates(const AFPSPlayerState* Player, uint8 TeamId) const
+{
+	int32 Count = 0;
+	if (Player && Player->GetClan().IsSet())
+	{
+		for (const APlayerState* Other : PlayerArray)
+		{
+			const AFPSPlayerState* FPSOther = Cast<AFPSPlayerState>(Other);
+			Count += FPSOther && FPSOther->GetTeamId() == TeamId && Player->IsClanMateOf(FPSOther) ? 1 : 0;
+		}
+	}
+	return Count;
+}
+
+uint8 AFPSGameState::PickAutoTeam(const AFPSPlayerState* Player) const
 {
 	const FTeamCounts Counts(Teams);
-	const int32 Index = FFPSTeamBalance::PickAuto(Counts.Counts, Counts.Capacity);
+	TArray<int32, TInlineAllocator<4>> ClanMates;
+	for (const AFPSTeamState* Team : Teams)
+	{
+		ClanMates.Add(Team ? CountClanMates(Player, Team->GetTeamId()) : 0);
+	}
+	const int32 Index = FFPSTeamBalance::PickAutoWithCompanions(Counts.Counts, Counts.Capacity, ClanMates, MaxTeamImbalance);
 	return Teams.IsValidIndex(Index) && Teams[Index] ? Teams[Index]->GetTeamId() : AFPSPlayerState::NoTeam;
 }
 

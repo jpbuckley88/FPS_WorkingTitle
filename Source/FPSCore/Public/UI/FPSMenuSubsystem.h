@@ -9,6 +9,7 @@
 class APlayerController;
 class SFPSMenuRoot;
 class SWidget;
+class UFPSBackendSubsystem;
 class UFPSProfileSave;
 class UGameViewportClient;
 class UNetDriver;
@@ -62,6 +63,16 @@ public:
 	EFPSMenuScreen GetTopScreen() const;
 
 	APlayerController* GetPlayerController() const;
+
+	/** The game's connection to the back end. Null only while shutting down. */
+	UFPSBackendSubsystem* GetBackend() const;
+
+	/**
+	 * Logs in to the back end with the profile's account (making one the first time), or asks
+	 * again for the player's account if already logged in. Does nothing with no back end.
+	 * bNewAccount abandons the profile's account for a new one.
+	 */
+	void ConnectBackend(bool bNewAccount = false);
 
 	/** The local player's saved fittings and settings. Loaded on first use; never null. */
 	UFPSProfileSave* GetProfile();

@@ -34,7 +34,7 @@ int32 FFPSTeamRoster::FindSquadOf(int32 PlayerId) const
 	return INDEX_NONE;
 }
 
-bool FFPSTeamRoster::AddPlayer(int32 PlayerId, int32& OutSquadIndex)
+bool FFPSTeamRoster::AddPlayer(int32 PlayerId, int32& OutSquadIndex, TConstArrayView<int32> Companions)
 {
 	OutSquadIndex = INDEX_NONE;
 	if (PlayerId == INDEX_NONE || FindSquadOf(PlayerId) != INDEX_NONE)
@@ -42,21 +42,40 @@ bool FFPSTeamRoster::AddPlayer(int32 PlayerId, int32& OutSquadIndex)
 		return false;
 	}
 
+	int32 Best = INDEX_NONE;
+	int32 BestCompanions = 0;
 	for (int32 Index = 0; Index < Squads.Num(); ++Index)
 	{
-		FFPSSquadRoster& Squad = Squads[Index];
-		if (Squad.Members.Num() < Structure.SquadSize)
+		const FFPSSquadRoster& Squad = Squads[Index];
+		if (Squad.Members.Num() >= Structure.SquadSize)
 		{
-			Squad.Members.Add(PlayerId);
-			if (Squad.LeaderId == INDEX_NONE)
-			{
-				Squad.LeaderId = PlayerId;
-			}
-			OutSquadIndex = Index;
-			return true;
+			continue;
+		}
+
+		int32 NumCompanions = 0;
+		for (const int32 MemberId : Squad.Members)
+		{
+			NumCompanions += Companions.Contains(MemberId) ? 1 : 0;
+		}
+		if (Best == INDEX_NONE || NumCompanions > BestCompanions)
+		{
+			Best = Index;
+			BestCompanions = NumCompanions;
 		}
 	}
-	return false;
+	if (Best == INDEX_NONE)
+	{
+		return false;
+	}
+
+	FFPSSquadRoster& Squad = Squads[Best];
+	Squad.Members.Add(PlayerId);
+	if (Squad.LeaderId == INDEX_NONE)
+	{
+		Squad.LeaderId = PlayerId;
+	}
+	OutSquadIndex = Best;
+	return true;
 }
 
 void FFPSTeamRoster::RemoveFromSquad(int32 SquadIndex, int32 PlayerId)

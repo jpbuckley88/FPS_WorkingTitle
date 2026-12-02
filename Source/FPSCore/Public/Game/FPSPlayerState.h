@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/PlayerState.h"
+#include "Clan/FPSClan.h"
 #include "Fitting/FPSFittingTypes.h"
 #include "FPSPlayerState.generated.h"
 
@@ -22,6 +23,28 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Team")
 	int32 GetSquadIndex() const { return SquadIndex; }
+
+	/** The player's clan, as everyone in the match sees it. Unset if they have none. */
+	const FFPSClanBadge& GetClan() const { return Clan; }
+
+	/** True if both are in the same clan. A player is not their own clan mate. */
+	bool IsClanMateOf(const AFPSPlayerState* Other) const;
+
+	/** The player's name with their clan tag before it: "[TAG] Name". */
+	FString GetTaggedName() const;
+
+	/** Server only. The clan the back end says the player is in. */
+	void SetClan(const FFPSClanBadge& InClan);
+
+	/** Server only. The player's account on the back end, or 0 if they have not shown the server one. */
+	int64 GetAccountId() const { return AccountId; }
+	void SetAccountId(int64 InAccountId);
+
+	/**
+	 * Server only. What the player has earned (or, if negative, spent) since the back end was
+	 * last told, which this counts as telling it. 0 until their balance has been loaded.
+	 */
+	int32 TakeUnreportedMarks();
 
 	UFUNCTION(BlueprintPure, Category = "Score")
 	int32 GetKills() const { return Kills; }
@@ -104,6 +127,15 @@ private:
 
 	UPROPERTY(Replicated)
 	int32 SquadIndex = INDEX_NONE;
+
+	UPROPERTY(Replicated)
+	FFPSClanBadge Clan;
+
+	/** Server only. */
+	int64 AccountId = 0;
+
+	/** The balance as the back end has it. Server only. */
+	int32 ReportedMarks = 0;
 
 	UPROPERTY(Replicated)
 	int32 Kills = 0;

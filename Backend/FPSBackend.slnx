@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="FPSBackend.Tests/FPSBackend.Tests.csproj" />
+  <Project Path="FPSBackend/FPSBackend.csproj" />
+</Solution>

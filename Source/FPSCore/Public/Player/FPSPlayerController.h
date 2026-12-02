@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/PlayerController.h"
 #include "Engine/NetSerialization.h"
+#include "Clan/FPSClan.h"
 #include "Fitting/FPSCatalog.h"
 #include "Game/FPSCallouts.h"
 #include "FPSPlayerController.generated.h"
@@ -53,11 +54,19 @@ public:
 	void ServerSelectFitting(const FFPSFittingSpec& Spec);
 
 	/**
-	 * Tells the server the balance in the local profile, once, on joining. The server takes it
-	 * on trust: this is the one step a backend that holds the wallets would replace.
+	 * Tells the server the balance in the local profile, once, on joining. Only for play with
+	 * no back end, where the server has to take it on trust; a server with one ignores this
+	 * and waits for a ticket.
 	 */
 	UFUNCTION(Server, Reliable)
 	void ServerReportWallet(int32 Balance);
+
+	/**
+	 * Hands the server the ticket the back end gave this player, once, on joining. The server
+	 * redeems it to learn who they are, what they have and what clan they are in.
+	 */
+	UFUNCTION(Server, Reliable)
+	void ServerPresentTicket(const FString& Ticket);
 
 	/** Asks to spawn at a rally point or spawn beacon, or at base if SpawnPoint is null. */
 	UFUNCTION(Server, Reliable)
@@ -135,10 +144,17 @@ private:
 	/** Tells the menu subsystem which screen this player's situation calls for. Local players only. */
 	void UpdateMenu();
 
-	/** Reports the saved balance to the server, then keeps the profile in step with what the server says. Local players only. */
+	/**
+	 * Shows the server who this player is and what they have: a ticket from the back end, or
+	 * with no back end the saved balance, which the profile is then kept in step with. Local
+	 * players only.
+	 */
 	void UpdateWallet();
 
 	bool bWalletReported = false;
+
+	/** Server only: a ticket is taken once. */
+	bool bTicketPresented = false;
 
 	/** What this player has been told about. Local players only. */
 	FFPSCalloutBoard Callouts;

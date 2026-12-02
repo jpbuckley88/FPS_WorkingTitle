@@ -13,17 +13,24 @@
 
 namespace
 {
-	FString FindPlayerName(const AFPSGameState& GameState, int32 PlayerId)
+	const AFPSPlayerState* FindSquadMember(const AFPSGameState& GameState, int32 PlayerId)
 	{
 		for (const APlayerState* Player : GameState.PlayerArray)
 		{
 			if (Player && Player->GetPlayerId() == PlayerId)
 			{
-				return Player->GetPlayerName();
+				return Cast<AFPSPlayerState>(Player);
 			}
 		}
+		return nullptr;
+	}
+
+	/** With the clan tag, if the player has one. */
+	FString FindPlayerName(const AFPSGameState& GameState, int32 PlayerId)
+	{
 		// The roster can arrive before the player state it names.
-		return TEXT("...");
+		const AFPSPlayerState* Player = FindSquadMember(GameState, PlayerId);
+		return Player ? Player->GetTaggedName() : FString(TEXT("..."));
 	}
 }
 
@@ -70,7 +77,9 @@ void SFPSSquadScreen::Tick(const FGeometry& AllottedGeometry, const double InCur
 	if (GameState && Team)
 	{
 		const FFPSTeamRoster& Roster = Team->GetRoster();
+		const AFPSPlayerState* Me = Context.GetPlayerState();
 		Key = HashCombine(GetTypeHash(Team), GetTypeHash(Roster.CompanyLeaderId));
+		Key = HashCombine(Key, GetTypeHash(Me ? Me->GetClan().ClanId : 0));
 		for (const int32 LeaderId : Roster.PlatoonLeaderIds)
 		{
 			Key = HashCombine(Key, GetTypeHash(LeaderId));
@@ -160,10 +169,11 @@ TSharedRef<SWidget> SFPSSquadScreen::MakeSquad(const FFPSTeamRoster& Roster, int
 		}
 
 		const bool bMe = Me && Me->GetPlayerId() == MemberId;
+		const bool bClanMate = Me && GameState && Me->IsClanMateOf(FindSquadMember(*GameState, MemberId));
 		Members->AddSlot().AutoHeight().Padding(0.f, 2.f)
 		[
 			FPSMenuStyle::Text(FText::FromString(Posts + (GameState ? FindPlayerName(*GameState, MemberId) : FString())),
-				bMe ? FPSMenuStyle::GoodColour : FPSMenuStyle::TextColour, 11)
+				bMe ? FPSMenuStyle::GoodColour : bClanMate ? FPSMenuStyle::ClanColour : FPSMenuStyle::TextColour, 11)
 		];
 	}
 

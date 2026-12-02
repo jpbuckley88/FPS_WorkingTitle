@@ -1,4 +1,7 @@
 #include "Player/FPSPlayerController.h"
+#include "Backend/FPSBackendSubsystem.h"
+#include "Economy/FPSEconomy.h"
+#include "Engine/GameInstance.h"
 #include "Player/FPSCharacter.h"
 #include "Player/FPSCharacterMovementComponent.h"
 #include "Command/FPSCommandAbilityDef.h"
@@ -618,6 +621,39 @@ void AFPSPlayerController::UpdateWallet()
 		return;
 	}
 
+	if (UFPSBackendSubsystem* Backend = Menu->GetBackend(); Backend && Backend->IsEnabled())
+	{
+		// The balance is the back end's: nothing is reported and nothing is saved here.
+		if (bWalletReported)
+		{
+			return;
+		}
+		switch (Backend->GetStatus())
+		{
+		case EFPSBackendStatus::Offline:
+			// Straight into a map, past the main menu that would have logged in.
+			Menu->ConnectBackend();
+			break;
+		case EFPSBackendStatus::Connecting:
+			break;
+		case EFPSBackendStatus::Online:
+			bWalletReported = true;
+			Backend->RequestTicket([WeakThis = TWeakObjectPtr<AFPSPlayerController>(this)](const FString& Ticket)
+			{
+				if (WeakThis.IsValid() && !Ticket.IsEmpty())
+				{
+					WeakThis->ServerPresentTicket(Ticket);
+				}
+			});
+			break;
+		default:
+			// No account to show: the match is played on the free starters.
+			bWalletReported = true;
+			break;
+		}
+		return;
+	}
+
 	UFPSProfileSave* Profile = Menu->GetProfile();
 	if (!bWalletReported)
 	{
@@ -633,10 +669,44 @@ void AFPSPlayerController::UpdateWallet()
 
 void AFPSPlayerController::ServerReportWallet_Implementation(int32 Balance)
 {
-	if (AFPSPlayerState* FPSPlayer = GetPlayerState<AFPSPlayerState>())
+	// With a back end, a balance is only ever what it says.
+	const UGameInstance* GameInstance = GetGameInstance();
+	const UFPSBackendSubsystem* Backend = GameInstance ? GameInstance->GetSubsystem<UFPSBackendSubsystem>() : nullptr;
+	AFPSPlayerState* FPSPlayer = GetPlayerState<AFPSPlayerState>();
+	if (FPSPlayer && !(Backend && Backend->IsEnabled()))
 	{
 		FPSPlayer->LoadWallet(Balance);
 	}
+}
+
+void AFPSPlayerController::ServerPresentTicket_Implementation(const FString& Ticket)
+{
+	constexpr int32 MaxTicketLength = 128;
+	const UGameInstance* GameInstance = GetGameInstance();
+	UFPSBackendSubsystem* Backend = GameInstance ? GameInstance->GetSubsystem<UFPSBackendSubsystem>() : nullptr;
+	if (!Backend || !Backend->CanActAsServer() || bTicketPresented || Ticket.IsEmpty() || Ticket.Len() > MaxTicketLength)
+	{
+		return;
+	}
+
+	bTicketPresented = true;
+	Backend->RedeemTicket(Ticket, [WeakThis = TWeakObjectPtr<AFPSPlayerController>(this)](bool bValid, const FFPSBackendPlayer& Redeemed)
+	{
+		AFPSPlayerState* FPSPlayer = WeakThis.IsValid() ? WeakThis->GetPlayerState<AFPSPlayerState>() : nullptr;
+		if (!bValid || !FPSPlayer)
+		{
+			return;
+		}
+
+		FPSPlayer->SetAccountId(Redeemed.AccountId);
+		FPSPlayer->LoadWallet(FFPSEconomy::ClampBalance(Redeemed.Marks));
+
+		FFPSClanBadge Clan;
+		Clan.ClanId = Redeemed.Clan.ClanId;
+		Clan.Name = Redeemed.Clan.Name;
+		Clan.Tag = Redeemed.Clan.Tag;
+		FPSPlayer->SetClan(Clan);
+	});
 }
 
 void AFPSPlayerController::UpdateMenu()

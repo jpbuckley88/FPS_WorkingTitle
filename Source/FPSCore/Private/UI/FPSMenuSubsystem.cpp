@@ -7,7 +7,9 @@
 #include "SFPSSquadScreen.h"
 #include "SFPSMainMenuScreen.h"
 #include "SFPSFittingEditorScreen.h"
+#include "SFPSClanScreen.h"
 #include "FPSCore.h"
+#include "Backend/FPSBackendSubsystem.h"
 #include "Engine/PendingNetGame.h"
 #include "Fitting/FPSProfileSave.h"
 #include "Game/FPSTravel.h"
@@ -62,6 +64,35 @@ APlayerController* UFPSMenuSubsystem::GetPlayerController() const
 {
 	const ULocalPlayer* LocalPlayer = GetLocalPlayer();
 	return LocalPlayer ? LocalPlayer->PlayerController : nullptr;
+}
+
+UFPSBackendSubsystem* UFPSMenuSubsystem::GetBackend() const
+{
+	const ULocalPlayer* LocalPlayer = GetLocalPlayer();
+	const UGameInstance* GameInstance = LocalPlayer ? LocalPlayer->GetGameInstance() : nullptr;
+	return GameInstance ? GameInstance->GetSubsystem<UFPSBackendSubsystem>() : nullptr;
+}
+
+void UFPSMenuSubsystem::ConnectBackend(bool bNewAccount)
+{
+	UFPSBackendSubsystem* Backend = GetBackend();
+	if (!Backend || !Backend->IsEnabled())
+	{
+		return;
+	}
+	if (Backend->IsOnline() && !bNewAccount)
+	{
+		Backend->RefreshMe();
+		return;
+	}
+
+	const ULocalPlayer* LocalPlayer = GetLocalPlayer();
+	Backend->Connect(GetProfile()->Backend, LocalPlayer ? LocalPlayer->GetNickname() : FString(),
+		FFPSOnBackendAccountCreated::CreateWeakLambda(this, [this](const FFPSBackendCredentials& Credentials)
+		{
+			GetProfile()->Backend = Credentials;
+			SaveProfile();
+		}), bNewAccount);
 }
 
 UFPSProfileSave* UFPSMenuSubsystem::GetProfile()
@@ -323,6 +354,8 @@ TSharedRef<SWidget> UFPSMenuSubsystem::MakeScreen(EFPSMenuScreen Screen)
 		return SNew(SFPSLoadoutScreen).Context(Context);
 	case EFPSMenuScreen::FittingEditor:
 		return SNew(SFPSFittingEditorScreen).Context(Context);
+	case EFPSMenuScreen::Clan:
+		return SNew(SFPSClanScreen).Context(Context);
 	default:
 		return SNullWidget::NullWidget;
 	}

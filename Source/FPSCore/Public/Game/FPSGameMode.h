@@ -37,6 +37,7 @@ public:
 	virtual void InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage) override;
 	virtual void InitGameState() override;
 	virtual void StartPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void HandleStartingNewPlayer_Implementation(APlayerController* NewPlayer) override;
 	virtual void Logout(AController* Exiting) override;
 	virtual AActor* ChoosePlayerStart_Implementation(AController* Player) override;
@@ -86,8 +87,23 @@ protected:
 	/** Records the winner and ends the match. */
 	void FinishMatch(uint8 WinningTeamId);
 
-	/** Puts the player on the team with the fewest players. Returns false if every team is full. */
+	/** Puts the player on the team auto-assignment picks for them. Returns false if every team is full. */
 	bool AssignToTeam(AFPSPlayerState* Player);
+
+	/**
+	 * Tells the back end what the player has earned and spent since it was last told. Does
+	 * nothing with no back end, or for a player who has not shown the server an account.
+	 */
+	void ReportWallet(AFPSPlayerState* Player);
+
+	/** ReportWallet for everyone: every few seconds, and when the match or the map ends. */
+	void ReportWallets();
+
+	FTimerHandle WalletReportTimer;
+
+	/** Seconds between reports of what players have earned and spent to the back end. */
+	UPROPERTY(EditDefaultsOnly, Category = "Match", meta = (ClampMin = 1, Units = "s"))
+	float WalletReportInterval = 10.f;
 
 	/** Switches the map's objectives on or off to suit the mode. */
 	void SetUpObjectives();

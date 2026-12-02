@@ -19,6 +19,14 @@ struct FPSCORE_API FFPSTeamBalance
 
 	/** The team with the fewest players that has room; ties go to the lowest index. INDEX_NONE if all are full. */
 	static int32 PickAuto(TConstArrayView<int32> Counts, int32 Capacity);
+
+	/**
+	 * Auto-assignment for a player with companions (clan mates) already in the match. Companions
+	 * holds how many are on each team. The team with the most of them that CanJoin still allows,
+	 * the smaller on a tie; keeping a group together never beats the balance rule. With no
+	 * companions on a team the player may join, the same as PickAuto.
+	 */
+	static int32 PickAutoWithCompanions(TConstArrayView<int32> Counts, int32 Capacity, TConstArrayView<int32> Companions, int32 MaxImbalance);
 };
 
 enum class EFPSSpawnKind : uint8

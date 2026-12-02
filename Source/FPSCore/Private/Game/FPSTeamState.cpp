@@ -73,8 +73,27 @@ void AFPSTeamState::AddScore(int32 Points)
 
 bool AFPSTeamState::AddPlayer(AFPSPlayerState* Player)
 {
+	if (!HasAuthority() || !Player)
+	{
+		return false;
+	}
+
+	// Clan mates already on the team: the player goes in a squad with them if one has room.
+	TArray<int32> ClanMateIds;
+	if (const AGameStateBase* GameState = GetWorld()->GetGameState())
+	{
+		for (const APlayerState* Other : GameState->PlayerArray)
+		{
+			const AFPSPlayerState* FPSOther = Cast<AFPSPlayerState>(Other);
+			if (FPSOther && FPSOther->GetTeamId() == TeamId && Player->IsClanMateOf(FPSOther))
+			{
+				ClanMateIds.Add(FPSOther->GetPlayerId());
+			}
+		}
+	}
+
 	int32 SquadIndex = INDEX_NONE;
-	if (!HasAuthority() || !Player || !Roster.AddPlayer(Player->GetPlayerId(), SquadIndex))
+	if (!Roster.AddPlayer(Player->GetPlayerId(), SquadIndex, ClanMateIds))
 	{
 		return false;
 	}

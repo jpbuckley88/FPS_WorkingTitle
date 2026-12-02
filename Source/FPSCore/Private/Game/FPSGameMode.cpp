@@ -1,5 +1,7 @@
 #include "Game/FPSGameMode.h"
 #include "FPSCore.h"
+#include "Backend/FPSBackendSubsystem.h"
+#include "Engine/GameInstance.h"
 #include "Game/FPSGameState.h"
 #include "Game/FPSPlayerState.h"
 #include "Game/FPSTeamState.h"
@@ -117,7 +119,49 @@ void AFPSGameMode::StartPlay()
 		GetWorldTimerManager().SetTimer(ScoreTimer, this, &AFPSGameMode::AwardScore, 1.f, true);
 	}
 
+	const UGameInstance* GameInstance = GetGameInstance();
+	const UFPSBackendSubsystem* Backend = GameInstance ? GameInstance->GetSubsystem<UFPSBackendSubsystem>() : nullptr;
+	if (Backend && Backend->IsEnabled())
+	{
+		if (Backend->CanActAsServer())
+		{
+			GetWorldTimerManager().SetTimer(WalletReportTimer, this, &AFPSGameMode::ReportWallets, WalletReportInterval, true);
+		}
+		else
+		{
+			UE_LOG(LogFPSCore, Warning, TEXT("This match has no server key for the back end, so players' marks and clans cannot be loaded; everyone plays on the starters."));
+		}
+	}
+
 	Super::StartPlay();
+}
+
+void AFPSGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	// The host leaving ends the match for everyone with no Logout for each.
+	ReportWallets();
+	Super::EndPlay(EndPlayReason);
+}
+
+void AFPSGameMode::ReportWallet(AFPSPlayerState* Player)
+{
+	const UGameInstance* GameInstance = GetGameInstance();
+	UFPSBackendSubsystem* Backend = GameInstance ? GameInstance->GetSubsystem<UFPSBackendSubsystem>() : nullptr;
+	if (Backend && Backend->CanActAsServer() && Player && Player->GetAccountId() != 0)
+	{
+		Backend->AdjustWallet(Player->GetAccountId(), Player->TakeUnreportedMarks(), TEXT("match"));
+	}
+}
+
+void AFPSGameMode::ReportWallets()
+{
+	if (const AGameStateBase* State = GameState)
+	{
+		for (APlayerState* PlayerState : State->PlayerArray)
+		{
+			ReportWallet(Cast<AFPSPlayerState>(PlayerState));
+		}
+	}
 }
 
 void AFPSGameMode::SetUpObjectives()
@@ -218,7 +262,7 @@ bool AFPSGameMode::RequestJoinTeam(APlayerController* Player, uint8 TeamId)
 		{
 			return false;
 		}
-		TeamId = FPSGameState->PickAutoTeam();
+		TeamId = FPSGameState->PickAutoTeam(PlayerState);
 	}
 
 	AFPSTeamState* NewTeam = FPSGameState->GetTeam(TeamId);
@@ -294,6 +338,7 @@ void AFPSGameMode::Logout(AController* Exiting)
 		}
 		Player->DestroyDeployables();
 	}
+	ReportWallet(Player);
 
 	Super::Logout(Exiting);
 }
@@ -306,15 +351,8 @@ bool AFPSGameMode::AssignToTeam(AFPSPlayerState* Player)
 		return false;
 	}
 
-	AFPSTeamState* Best = nullptr;
-	for (AFPSTeamState* Team : FPSGameState->GetTeams())
-	{
-		if (Team && !Team->GetRoster().IsFull() && (!Best || Team->GetNumPlayers() < Best->GetNumPlayers()))
-		{
-			Best = Team;
-		}
-	}
-	return Best && Best->AddPlayer(Player);
+	AFPSTeamState* Team = FPSGameState->GetTeam(FPSGameState->PickAutoTeam(Player));
+	return Team && Team->AddPlayer(Player);
 }
 
 AActor* AFPSGameMode::ChoosePlayerStart_Implementation(AController* Player)
@@ -452,6 +490,7 @@ void AFPSGameMode::FinishMatch(uint8 WinningTeamId)
 				Player->ForceNetUpdate();
 			}
 		}
+		ReportWallets();
 	}
 	UE_LOG(LogFPSCore, Log, TEXT("Match over. Winner: team %d."), WinningTeamId);
 	EndMatch();

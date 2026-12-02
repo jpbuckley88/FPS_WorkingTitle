@@ -8,6 +8,7 @@ void AFPSPlayerState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(AFPSPlayerState, TeamId);
 	DOREPLIFETIME(AFPSPlayerState, SquadIndex);
+	DOREPLIFETIME(AFPSPlayerState, Clan);
 	DOREPLIFETIME(AFPSPlayerState, Kills);
 	DOREPLIFETIME(AFPSPlayerState, Deaths);
 	DOREPLIFETIME(AFPSPlayerState, Loadout);
@@ -20,12 +21,52 @@ void AFPSPlayerState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 	DOREPLIFETIME_CONDITION(AFPSPlayerState, bWalletLoaded, COND_OwnerOnly);
 }
 
+bool AFPSPlayerState::IsClanMateOf(const AFPSPlayerState* Other) const
+{
+	return Other && Other != this && Clan.IsSameClan(Other->Clan);
+}
+
+FString AFPSPlayerState::GetTaggedName() const
+{
+	return FFPSClanRules::FormatPlayerName(Clan.Tag, GetPlayerName());
+}
+
+void AFPSPlayerState::SetClan(const FFPSClanBadge& InClan)
+{
+	if (HasAuthority())
+	{
+		Clan = InClan;
+		ForceNetUpdate();
+	}
+}
+
+void AFPSPlayerState::SetAccountId(int64 InAccountId)
+{
+	if (HasAuthority())
+	{
+		AccountId = InAccountId;
+	}
+}
+
+int32 AFPSPlayerState::TakeUnreportedMarks()
+{
+	if (!HasAuthority() || !bWalletLoaded)
+	{
+		return 0;
+	}
+	const int32 Unreported = Marks - ReportedMarks;
+	ReportedMarks = Marks;
+	return Unreported;
+}
+
 void AFPSPlayerState::LoadWallet(int32 SavedBalance)
 {
 	if (HasAuthority() && !bWalletLoaded)
 	{
+		// Anything earned before the balance arrived is on top of it, and not yet reported.
 		bWalletLoaded = true;
-		Marks = FFPSEconomy::Add(Marks, FFPSEconomy::ClampBalance(SavedBalance));
+		ReportedMarks = FFPSEconomy::ClampBalance(SavedBalance);
+		Marks = FFPSEconomy::Add(Marks, ReportedMarks);
 		ForceNetUpdate();
 	}
 }

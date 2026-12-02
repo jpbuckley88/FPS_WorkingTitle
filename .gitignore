@@ -26,3 +26,11 @@ Plugins/*/Intermediate/
 
 # Python bytecode
 __pycache__/
+
+# Back end (.NET)
+!Backend/*.slnx
+Backend/**/bin/
+Backend/**/obj/
+Backend/**/*.db
+Backend/**/*.db-shm
+Backend/**/*.db-wal
