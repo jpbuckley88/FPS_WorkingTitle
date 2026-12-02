@@ -9,7 +9,8 @@ class UFPSWeaponDef;
 
 /**
  * The weapon a character is holding. Firing is fully server-side for now: the client only
- * reports whether the trigger is held, and the server traces from the pawn's view.
+ * reports whether the trigger is held, and the server launches each bullet from the pawn's
+ * view and flies it (UFPSProjectileSubsystem). Clients fly their own copy to draw the tracer.
  * Client-side prediction and lag compensation come later.
  */
 UCLASS(ClassGroup = "FPS", meta = (BlueprintSpawnableComponent))
@@ -53,7 +54,10 @@ private:
 	void FinishReload();
 
 	UFUNCTION(NetMulticast, Unreliable)
-	void MulticastShotFired(FVector_NetQuantize Start, FVector_NetQuantize End);
+	void MulticastShotFired(FVector_NetQuantize Origin, FVector_NetQuantizeNormal Direction);
+
+	/** Hands a bullet to the projectile subsystem. Damage is zero for a client's cosmetic copy. */
+	void LaunchBullet(const FVector& Origin, const FVector& Direction, float Damage) const;
 
 	UFUNCTION()
 	void OnRep_Weapon();

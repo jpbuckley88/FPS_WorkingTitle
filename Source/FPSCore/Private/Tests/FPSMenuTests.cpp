@@ -82,14 +82,14 @@ bool FFPSMatchModesTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("hill: a tie goes to the first"), FFPSMatchModes::PickHill({ FVector(0., 0., 0.), FVector(5000., 0., 0.) }), 0);
 
 	// One player takes 10 seconds; extra players help up to the cap.
-	const uint8 NoTeam = FFPSCaptureState::NoTeam;
+	const uint8 Nobody = FFPSCaptureState::NoTeam;
 	FFPSCaptureState Point;
 	TestFalse(TEXT("half way"), Point.Advance(0, 1, false, 5.f, 10.f, 3));
-	TestEqual(TEXT("still neutral"), Point.OwnerTeamId, NoTeam);
+	TestEqual(TEXT("still neutral"), Point.OwnerTeamId, Nobody);
 	TestEqual(TEXT("team 0 is capturing"), Point.CapturingTeamId, static_cast<uint8>(0));
 	TestEqual(TEXT("progress"), Point.Progress, 0.5f);
 
-	TestFalse(TEXT("contested freezes"), Point.Advance(NoTeam, 0, true, 5.f, 10.f, 3));
+	TestFalse(TEXT("contested freezes"), Point.Advance(Nobody, 0, true, 5.f, 10.f, 3));
 	TestEqual(TEXT("frozen progress"), Point.Progress, 0.5f);
 
 	TestFalse(TEXT("the other side undoes it first"), Point.Advance(1, 1, false, 2.f, 10.f, 3));
@@ -106,10 +106,10 @@ bool FFPSMatchModesTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("still team 1's"), Point.OwnerTeamId, static_cast<uint8>(1));
 
 	Point.Advance(0, 1, false, 5.f, 10.f, 3);
-	TestFalse(TEXT("an empty point loses progress"), Point.Advance(NoTeam, 0, false, 2.f, 10.f, 3));
+	TestFalse(TEXT("an empty point loses progress"), Point.Advance(Nobody, 0, false, 2.f, 10.f, 3));
 	TestEqual(TEXT("decayed"), Point.Progress, 0.3f, 0.001f);
 	TestFalse(TEXT("the owner clears it"), Point.Advance(1, 1, false, 10.f, 10.f, 3));
-	TestEqual(TEXT("nobody is capturing"), Point.CapturingTeamId, NoTeam);
+	TestEqual(TEXT("nobody is capturing"), Point.CapturingTeamId, Nobody);
 
 	TestTrue(TEXT("and it can be retaken"), Point.Advance(0, 1, false, 10.f, 10.f, 3));
 	TestEqual(TEXT("team 0 owns it"), Point.OwnerTeamId, static_cast<uint8>(0));

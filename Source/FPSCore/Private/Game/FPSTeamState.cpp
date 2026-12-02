@@ -213,7 +213,7 @@ bool AFPSTeamState::UseCommandAbility(AController* Leader, const UFPSCommandAbil
 		{
 			return false;
 		}
-		Effect->InitEffect(Leader, TeamId);
+		Effect->InitEffect(Leader, TeamId, Ability);
 		Effect->FinishSpawning(Transform);
 	}
 

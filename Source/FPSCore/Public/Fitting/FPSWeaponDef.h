@@ -7,7 +7,7 @@
 class UAnimationAsset;
 class USkeletalMesh;
 
-/** A hitscan weapon module. */
+/** A gun. It fires bullets that take time to arrive and drop as they fly (UFPSProjectileSubsystem). */
 UCLASS(BlueprintType)
 class FPSCORE_API UFPSWeaponDef : public UFPSModuleDef
 {
@@ -22,8 +22,17 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weapon", meta = (ClampMin = 1))
 	float RoundsPerMinute = 600.f;
 
+	/** A bullet is spent after flying this far. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weapon", meta = (ClampMin = 0, Units = "cm"))
 	float Range = 20000.f;
+
+	/** How fast the bullet leaves the barrel. It keeps this speed; there is no drag. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weapon", meta = (ClampMin = 1000, Units = "cm/s"))
+	float MuzzleVelocity = 60000.f;
+
+	/** How strongly gravity pulls the bullet down. 0 flies dead straight. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weapon", meta = (ClampMin = 0))
+	float BulletGravityScale = 1.f;
 
 	/** Half-angle of the cone shots scatter in, fired from the hip. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weapon", meta = (ClampMin = 0, Units = "deg"))

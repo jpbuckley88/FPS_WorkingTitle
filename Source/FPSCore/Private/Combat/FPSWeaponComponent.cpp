@@ -1,11 +1,10 @@
 #include "Combat/FPSWeaponComponent.h"
+#include "Combat/FPSProjectileSubsystem.h"
 #include "Fitting/FPSWeaponDef.h"
 #include "Player/FPSCharacter.h"
 #include "Player/FPSPingSubsystem.h"
-#include "DrawDebugHelpers.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
-#include "Kismet/GameplayStatics.h"
 #include "Net/UnrealNetwork.h"
 #include "TimerManager.h"
 
@@ -101,25 +100,14 @@ void UFPSWeaponComponent::FireShot()
 	--AmmoInMagazine;
 	LastShotTime = GetWorld()->GetTimeSeconds();
 
-	const FVector Start = Pawn->GetPawnViewLocation();
+	const FVector Origin = Pawn->GetPawnViewLocation();
 	const FVector Aim = Pawn->GetBaseAimRotation().Vector();
 	const AFPSCharacter* Aimer = Cast<AFPSCharacter>(Pawn);
 	const float Spread = Weapon->GetSpreadDegrees(Aimer && Aimer->IsAiming());
 	const FVector Direction = FMath::VRandCone(Aim, FMath::DegreesToRadians(Spread));
-	FVector End = Start + Direction * Weapon->Range;
 
-	FCollisionQueryParams Params(SCENE_QUERY_STAT(FPSWeaponTrace), /*bTraceComplex*/ true, Pawn);
-	FHitResult Hit;
-	if (GetWorld()->LineTraceSingleByChannel(Hit, Start, End, ECC_Visibility, Params))
-	{
-		End = Hit.ImpactPoint;
-		if (AActor* HitActor = Hit.GetActor())
-		{
-			UGameplayStatics::ApplyPointDamage(HitActor, Weapon->Damage, Direction, Hit, Pawn->GetController(), Pawn, nullptr);
-		}
-	}
-
-	MulticastShotFired(Start, End);
+	LaunchBullet(Origin, Direction, Weapon->Damage);
+	MulticastShotFired(Origin, Direction);
 
 	if (AmmoInMagazine <= 0)
 	{
@@ -148,7 +136,36 @@ void UFPSWeaponComponent::FinishReload()
 	}
 }
 
-void UFPSWeaponComponent::MulticastShotFired_Implementation(FVector_NetQuantize Start, FVector_NetQuantize End)
+void UFPSWeaponComponent::LaunchBullet(const FVector& Origin, const FVector& Direction, float Damage) const
+{
+	APawn* Pawn = Cast<APawn>(GetOwner());
+	UFPSProjectileSubsystem* Projectiles = GetWorld()->GetSubsystem<UFPSProjectileSubsystem>();
+	if (!Weapon || !Pawn || !Projectiles)
+	{
+		return;
+	}
+
+	FFPSBulletShot Shot;
+	Shot.Origin = Origin;
+	Shot.Velocity = Direction * Weapon->MuzzleVelocity;
+	Shot.GravityScale = Weapon->BulletGravityScale;
+	Shot.MaxDistance = Weapon->Range;
+	Shot.Damage = Damage;
+	Shot.Shooter = Pawn;
+	Shot.Instigator = Pawn->GetController();
+
+	// The tracer leaves from the gun's muzzle when the gun has a model, and from below the eye when it has none.
+	FVector Muzzle = Origin + FVector(0., 0., -15.);
+	if (const AFPSCharacter* Shooter = Cast<AFPSCharacter>(Pawn))
+	{
+		Shooter->GetMuzzleLocation(Muzzle);
+	}
+	Shot.TracerOffset = Muzzle - Origin;
+
+	Projectiles->FireBullet(Shot);
+}
+
+void UFPSWeaponComponent::MulticastShotFired_Implementation(FVector_NetQuantize Origin, FVector_NetQuantizeNormal Direction)
 {
 	// Firing gives the shooter's position away on the minimap.
 	const AFPSCharacter* Shooter = Cast<AFPSCharacter>(GetOwner());
@@ -158,19 +175,11 @@ void UFPSWeaponComponent::MulticastShotFired_Implementation(FVector_NetQuantize 
 		Pings->ReportShot(Shooter, Shooter->GetTeamId(), Shooter->GetActorLocation());
 	}
 
-#if ENABLE_DRAW_DEBUG
-	// Placeholder tracer until there are real effects. It leaves from the gun's muzzle when the gun has a model.
-	if (GetNetMode() != NM_DedicatedServer)
+	// The server is already flying the real bullet. A client flies a harmless copy to draw.
+	if (!GetOwner()->HasAuthority())
 	{
-		FVector TracerStart = Start + FVector(0., 0., -15.);
-		if (Shooter)
-		{
-			Shooter->GetMuzzleLocation(TracerStart);
-		}
-		DrawDebugLine(GetWorld(), TracerStart, End, FColor::Orange, false, 0.08f, 0, 1.5f);
-		DrawDebugPoint(GetWorld(), End, 8.f, FColor::Yellow, false, 0.4f);
+		LaunchBullet(Origin, Direction, 0.f);
 	}
-#endif
 }
 
 int32 UFPSWeaponComponent::AddReserveAmmo(int32 Rounds)
