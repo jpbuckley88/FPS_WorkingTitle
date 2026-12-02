@@ -17,6 +17,12 @@ public:
 private:
 	void DrawBar(float X, float Y, float Width, float Height, float Fraction, const FLinearColor& Color);
 
+	/** All HUD text: outlined in black, so it reads over a bright floor, clouds or sky. */
+	void DrawLabel(const FString& Text, const FLinearColor& Color, float X, float Y, float Scale = 1.f);
+
+	/** True if a world marker at this screen position would be drawn across the minimap. */
+	bool IsUnderMinimap(const FVector& Screen) const;
+
 	/**
 	 * Top-right minimap centred on the player with their facing up. Shows teammates,
 	 * structures, objectives and friendly deployables, plus enemies who are revealed by

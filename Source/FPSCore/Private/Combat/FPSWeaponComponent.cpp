@@ -194,7 +194,11 @@ void UFPSWeaponComponent::LaunchBullet(const FVector& Origin, const FVector& Dir
 void UFPSWeaponComponent::MulticastShotFired_Implementation(FVector_NetQuantize Origin, FVector_NetQuantizeNormal Direction)
 {
 	// Firing gives the shooter's position away on the minimap.
-	const AFPSCharacter* Shooter = Cast<AFPSCharacter>(GetOwner());
+	AFPSCharacter* Shooter = Cast<AFPSCharacter>(GetOwner());
+	if (Shooter)
+	{
+		Shooter->NotifyShotFired();
+	}
 	UFPSPingSubsystem* Pings = GetWorld()->GetSubsystem<UFPSPingSubsystem>();
 	if (Shooter && Pings)
 	{

@@ -410,6 +410,8 @@ bool FFPSRecoilTest::RunTest(const FString& Parameters)
 	Profile.AimMultiplier = 0.5f;
 	Profile.RecoveryDelay = 0.2f;
 	Profile.RecoveryRate = 10.f;
+	// Kicks land at once here, so the sums below are exact; the rise has its own checks further down.
+	Profile.KickSeconds = 0.f;
 
 	const FVector2D NoLuck = FVector2D::ZeroVector;
 
@@ -456,6 +458,29 @@ bool FFPSRecoilTest::RunTest(const FString& Parameters)
 		Client.AddKick(Profile, Now, Server.AddShot(Profile, Now, Shot % 2 == 0, FVector2D(0.3, -0.6)));
 	}
 	TestTrue(TEXT("a client fed the server's kicks matches it"), Client.GetOffset(Profile, 1.).Equals(Server.GetOffset(Profile, 1.), 1e-6));
+
+	// A kick arrives over KickSeconds instead of jumping: the view never moves in a step.
+	{
+		FFPSRecoilProfile Eased = Profile;
+		Eased.KickSeconds = 0.05f;
+		FFPSRecoilState Rising;
+		Rising.AddShot(Eased, 0., false, NoLuck);
+		TestTrue(TEXT("at the instant of the shot the view has not moved"), Rising.GetOffset(Eased, 0.).IsNearlyZero(1e-6));
+		const double Half = Rising.GetOffset(Eased, 0.025).Y;
+		TestTrue(TEXT("most of the kick comes early"), Half > 0.7 && Half < 1.);
+		TestTrue(TEXT("the kick has all arrived by KickSeconds"), Rising.GetOffset(Eased, 0.05).Equals(FVector2D(0.5, 1.), 1e-4));
+
+		// A second shot while the first is still arriving carries on from where the view is.
+		const FVector2D Before = Rising.GetOffset(Eased, 0.06);
+		Rising.AddShot(Eased, 0.06, false, NoLuck);
+		TestTrue(TEXT("a shot does not move the view in that instant"), Rising.GetOffset(Eased, 0.06).Equals(Before, 1e-6));
+		TestTrue(TEXT("both kicks arrive in full"), Rising.GetOffset(Eased, 0.12).Equals(FVector2D(0.5, 2.), 1e-4));
+
+		FFPSRecoilState Early;
+		Early.AddShot(Eased, 0., false, NoLuck);
+		Early.AddShot(Eased, 0.02, false, NoLuck);
+		TestTrue(TEXT("a kick interrupted part-way is not lost"), Early.GetOffset(Eased, 0.1).Equals(FVector2D(0.5, 2.), 1e-4));
+	}
 
 	// Every gun in the catalogue kicks, and no two kick alike.
 	TArray<const UFPSWeaponDef*> Guns;

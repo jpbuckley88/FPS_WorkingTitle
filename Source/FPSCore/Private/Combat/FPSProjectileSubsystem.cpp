@@ -7,6 +7,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/Controller.h"
+#include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -19,7 +20,7 @@ namespace
 
 	/** Tracer look. Lengths in cm. */
 	const float TracerLength = 700.f;
-	const float TracerWidth = 1.6f;
+	const float TracerWidth = 2.4f;
 	const FLinearColor TracerColor(30.f, 15.f, 3.5f);
 
 	/** A tracer or flash is never drawn thinner than this fraction of its distance from the camera, so it reads at range. */
@@ -32,8 +33,17 @@ namespace
 	 */
 	const float TracerBlendDistance = 4000.f;
 
-	const float ImpactSeconds = 0.14f;
-	const float ImpactRadius = 7.f;
+	const float ImpactSeconds = 0.16f;
+	const float ImpactRadius = 10.f;
+
+	/** Marks left where bullets land. Sizes in cm. */
+	const float MarkSeconds = 6.f;
+	const float MarkFadeSeconds = 0.6f;
+	const float MarkScorchRadius = 6.f;
+	const float MarkChipRadius = 2.f;
+	const int32 MaxMarks = 400;
+	const FLinearColor MarkScorchColor(0.015f, 0.014f, 0.013f);
+	const FLinearColor MarkChipColor(0.8f, 0.76f, 0.68f);
 }
 
 bool UFPSProjectileSubsystem::DoesSupportWorldType(const EWorldType::Type WorldType) const
@@ -107,6 +117,16 @@ bool UFPSProjectileSubsystem::Advance(FBullet& Bullet, float DeltaTime)
 		if (GetWorld()->GetNetMode() != NM_DedicatedServer)
 		{
 			Impacts.Add({ Hit.ImpactPoint, 0.f });
+
+			// A mark stays where it was made, so nothing that walks away gets one.
+			if (!HitActor || !HitActor->IsA<APawn>())
+			{
+				if (Marks.Num() >= MaxMarks)
+				{
+					Marks.RemoveAt(0, 1, EAllowShrinking::No);
+				}
+				Marks.Add({ Hit.ImpactPoint, Hit.ImpactNormal, 0.f });
+			}
 		}
 		return false;
 	}
@@ -142,7 +162,7 @@ bool UFPSProjectileSubsystem::EnsureRenderer()
 
 	UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, FFPSEffectAssets::SpherePath);
 	UMaterialInterface* Glow = LoadObject<UMaterialInterface>(nullptr, FFPSEffectAssets::GlowMaterialPath);
-	auto MakeInstances = [&](const TCHAR* Name, const FLinearColor& Color)
+	auto MakeInstances = [&](const TCHAR* Name, const FLinearColor& Color, float EdgePower = 1.f, int32 SortPriority = 0)
 	{
 		UInstancedStaticMeshComponent* Instances = NewObject<UInstancedStaticMeshComponent>(Renderer, Name);
 		Instances->SetupAttachment(Root);
@@ -155,12 +175,17 @@ bool UFPSProjectileSubsystem::EnsureRenderer()
 		if (UMaterialInstanceDynamic* Material = Instances->CreateDynamicMaterialInstance(0))
 		{
 			Material->SetVectorParameterValue(FFPSEffectAssets::ColorParameter, Color);
-			Material->SetScalarParameterValue(FFPSEffectAssets::EdgePowerParameter, 1.f);
+			Material->SetScalarParameterValue(FFPSEffectAssets::EdgePowerParameter, EdgePower);
 		}
+		Instances->SetTranslucentSortPriority(SortPriority);
 		return Instances;
 	};
 	Tracers = MakeInstances(TEXT("Tracers"), TracerColor);
 	ImpactFlashes = MakeInstances(TEXT("ImpactFlashes"), TracerColor * 1.5f);
+
+	// Marks are flat discs seen from any angle, so they must not fade towards their outline as the glowing balls do.
+	MarkScorches = MakeInstances(TEXT("MarkScorches"), MarkScorchColor, 0.1f, -2);
+	MarkChips = MakeInstances(TEXT("MarkChips"), MarkChipColor, 0.1f, -1);
 	return true;
 }
 
@@ -175,7 +200,19 @@ void UFPSProjectileSubsystem::UpdateRenderer(float DeltaTime)
 		}
 	}
 
-	const bool bAnything = Bullets.Num() > 0 || Impacts.Num() > 0;
+	// Marks only age: the oldest are at the front.
+	int32 Expired = 0;
+	for (FMark& Mark : Marks)
+	{
+		Mark.Age += DeltaTime;
+		Expired += Mark.Age >= MarkSeconds ? 1 : 0;
+	}
+	if (Expired > 0)
+	{
+		Marks.RemoveAt(0, Expired, EAllowShrinking::No);
+	}
+
+	const bool bAnything = Bullets.Num() > 0 || Impacts.Num() > 0 || Marks.Num() > 0;
 	if ((!bAnything && !Renderer) || !EnsureRenderer())
 	{
 		return;
@@ -234,5 +271,28 @@ void UFPSProjectileSubsystem::UpdateRenderer(float DeltaTime)
 	if (Transforms.Num() > 0)
 	{
 		ImpactFlashes->AddInstances(Transforms, /*bShouldReturnIndices*/ false, /*bWorldSpace*/ true);
+	}
+
+	// Marks: a thin disc lying on the surface with a chip standing proud of it, so that a mark on
+	// the floor still shows from a shallow angle. They are a fixed size in the world, unlike the
+	// tracers and flashes, and shrink away at the end of their time.
+	TArray<FTransform> Chips;
+	Transforms.Reset();
+	Chips.Reserve(Marks.Num());
+	for (const FMark& Mark : Marks)
+	{
+		const float Fade = FMath::Clamp((MarkSeconds - Mark.Age) / MarkFadeSeconds, 0.f, 1.f);
+		const FQuat Facing = FRotationMatrix::MakeFromZ(Mark.Normal).ToQuat();
+		const float Scorch = MarkScorchRadius * Fade * 0.02f;
+		const float Chip = MarkChipRadius * Fade * 0.02f;
+		Transforms.Emplace(Facing, Mark.Location + Mark.Normal * 0.3, FVector(Scorch, Scorch, 0.004f));
+		Chips.Emplace(Facing, Mark.Location, FVector(Chip, Chip, Chip * 0.8f));
+	}
+	MarkScorches->ClearInstances();
+	MarkChips->ClearInstances();
+	if (Transforms.Num() > 0)
+	{
+		MarkScorches->AddInstances(Transforms, /*bShouldReturnIndices*/ false, /*bWorldSpace*/ true);
+		MarkChips->AddInstances(Chips, /*bShouldReturnIndices*/ false, /*bWorldSpace*/ true);
 	}
 }

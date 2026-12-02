@@ -65,6 +65,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Character")
 	float GetAimAlpha() const { return AimAlpha; }
 
+	/** This character's gun has just fired, on this machine. Shows the muzzle flash and shoves the local player's gun back; cosmetic. */
+	void NotifyShotFired();
+
 	/**
 	 * Where the held gun's muzzle is as this machine sees it: the first-person gun for the
 	 * local player, the one on the body for everyone else. False, leaving Out alone, when the
@@ -129,7 +132,7 @@ protected:
 	float BobDipJog = 1.6f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Character|Head Bob", meta = (ClampMin = 0, Units = "cm"))
-	float BobDipSprint = 3.4f;
+	float BobDipSprint = 2.6f;
 
 	/** How far the view sways towards the planted foot. */
 	UPROPERTY(EditDefaultsOnly, Category = "Character|Head Bob", meta = (ClampMin = 0, Units = "cm"))
@@ -154,14 +157,34 @@ protected:
 
 	/** Ground covered per step; sets the bob's rhythm from the speed. */
 	UPROPERTY(EditDefaultsOnly, Category = "Character|Head Bob", meta = (ClampMin = 1, Units = "cm"))
-	float StepLengthJog = 85.f;
+	float StepLengthJog = 140.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Character|Head Bob", meta = (ClampMin = 1, Units = "cm"))
-	float StepLengthSprint = 125.f;
+	float StepLengthSprint = 195.f;
 
 	/** How much of the head bob is left when fully aimed, so the sights stay usable on the move. */
 	UPROPERTY(EditDefaultsOnly, Category = "Character|Head Bob", meta = (ClampMin = 0, ClampMax = 1))
 	float AimBobScale = 0.25f;
+
+	/** How far a shot drives the first-person gun back towards the eye, at the peak of its kick. */
+	UPROPERTY(EditDefaultsOnly, Category = "Character|Gun Kick", meta = (ClampMin = 0, Units = "cm"))
+	float GunKickBack = 2.2f;
+
+	/** How far the same shot flips the muzzle up. */
+	UPROPERTY(EditDefaultsOnly, Category = "Character|Gun Kick", meta = (ClampMin = 0, Units = "deg"))
+	float GunKickPitch = 1.1f;
+
+	/** How much of the gun's kick is left when fully aimed, so the sights stay on the target. */
+	UPROPERTY(EditDefaultsOnly, Category = "Character|Gun Kick", meta = (ClampMin = 0, ClampMax = 1))
+	float AimGunKickScale = 0.45f;
+
+	/** How stiffly the gun comes back to rest; higher is a shorter, sharper kick. */
+	UPROPERTY(EditDefaultsOnly, Category = "Character|Gun Kick", meta = (ClampMin = 1))
+	float GunKickStiffness = 26.f;
+
+	/** The gun's kick: 1 at the peak of a single shot, more when shots pile up. Springs back to 0. */
+	float GunKick = 0.f;
+	float GunKickVelocity = 0.f;
 
 	/** 0 at the hip, 1 fully aimed. */
 	float AimAlpha = 0.f;
@@ -187,6 +210,30 @@ protected:
 	/** Placeholder body so other players are visible until there is a real mesh. */
 	UPROPERTY(VisibleAnywhere, Category = "Character")
 	TObjectPtr<UStaticMeshComponent> PlaceholderBody;
+
+	/** The flash at the muzzle of each gun mesh, shown for an instant on every shot. */
+	UPROPERTY(VisibleAnywhere, Category = "Character")
+	TObjectPtr<UStaticMeshComponent> ViewMuzzleFlash;
+
+	UPROPERTY(VisibleAnywhere, Category = "Character")
+	TObjectPtr<UStaticMeshComponent> WorldMuzzleFlash;
+
+	/** How long a muzzle flash shows. Always at least one frame. */
+	UPROPERTY(EditDefaultsOnly, Category = "Character|Muzzle Flash", meta = (ClampMin = 0, Units = "s"))
+	float MuzzleFlashSeconds = 0.045f;
+
+	/** Length and width of the flash. */
+	UPROPERTY(EditDefaultsOnly, Category = "Character|Muzzle Flash", meta = (Units = "cm"))
+	FVector2D MuzzleFlashSize = FVector2D(26., 10.);
+
+	/** The local player's flash is this much smaller when fully aimed, so it does not blot out the sights. */
+	UPROPERTY(EditDefaultsOnly, Category = "Character|Muzzle Flash", meta = (ClampMin = 0, ClampMax = 1))
+	float AimMuzzleFlashScale = 0.45f;
+
+	/** When the flash showing now goes out; zero when none is showing. */
+	double MuzzleFlashUntil = 0.;
+
+	void SetUpMuzzleFlash(UStaticMeshComponent* Flash, USkeletalMeshComponent* Gun);
 
 	/** The gun as its holder sees it, fixed to the camera. */
 	UPROPERTY(VisibleAnywhere, Category = "Character")

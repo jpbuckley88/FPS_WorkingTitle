@@ -42,6 +42,14 @@ struct FPSCORE_API FFPSRecoilProfile
 	float AimMultiplier = 0.7f;
 
 	/**
+	 * How long a kick takes to arrive. The view is thrown up over this long, fast at first and
+	 * easing in, instead of jumping there in one frame. Zero is an instant jump. Shorter than
+	 * the fire interval, so each shot's kick has landed before the next is fired.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Recoil", meta = (ClampMin = 0, Units = "s"))
+	float KickSeconds = 0.07f;
+
+	/**
 	 * How long the view holds after a shot before it starts to settle back. A shot fired after
 	 * that starts the weave again, so this should be longer than an automatic's fire interval.
 	 */
@@ -70,8 +78,11 @@ struct FPSCORE_API FFPSRecoilProfile
  */
 struct FPSCORE_API FFPSRecoilState
 {
-	/** The offset in degrees just after the last shot: X to the right, Y up. */
+	/** Where the last shot's kick takes the view, in degrees: X to the right, Y up. */
 	FVector2D OffsetAtLastShot = FVector2D::ZeroVector;
+
+	/** How much of that was still to come at the moment of the shot; it arrives over the profile's KickSeconds. */
+	FVector2D RisingAtLastShot = FVector2D::ZeroVector;
 
 	double LastShotTime = -1000.0;
 
@@ -86,4 +97,8 @@ struct FPSCORE_API FFPSRecoilState
 
 	/** Applies a kick the server already worked out. */
 	void AddKick(const FFPSRecoilProfile& Profile, double Now, const FVector2D& Kick);
+
+private:
+	/** Where the view is heading: the offset with every kick fully arrived, settling back after the delay. */
+	FVector2D GetTarget(const FFPSRecoilProfile& Profile, double Now) const;
 };

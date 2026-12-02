@@ -111,6 +111,20 @@ namespace
 			}
 		}));
 
+	FAutoConsoleCommandWithWorldAndArgs LookCommand(
+		TEXT("fps.Look"),
+		TEXT("fps.Look <Pitch> [Turn=0]: points the local player's view at this pitch (negative is down) and turns it by this many degrees."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			if (APlayerController* Viewer = World ? World->GetFirstPlayerController() : nullptr)
+			{
+				FRotator Facing = Viewer->GetControlRotation();
+				Facing.Pitch = FMath::Clamp(Number(Args, 0, 0.f), -89.f, 89.f);
+				Facing.Yaw += Number(Args, 1, 0.f);
+				Viewer->SetControlRotation(Facing);
+			}
+		}));
+
 	FAutoConsoleCommandWithWorldAndArgs AfterCommand(
 		TEXT("fps.After"),
 		TEXT("fps.After <Seconds> <Command...>: runs a console command after a delay, for scripting unattended runs from -ExecCmds."),

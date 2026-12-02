@@ -18,7 +18,9 @@
 #include "Game/FPSTeamState.h"
 #include "Infrastructure/FPSInfrastructure.h"
 #include "Infrastructure/FPSInfrastructureSubsystem.h"
+#include "CanvasItem.h"
 #include "Engine/Canvas.h"
+#include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 
@@ -26,6 +28,26 @@ void AFPSHUD::DrawBar(float X, float Y, float Width, float Height, float Fractio
 {
 	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.5f), X, Y, Width, Height);
 	DrawRect(Color, X, Y, Width * FMath::Clamp(Fraction, 0.f, 1.f), Height);
+}
+
+void AFPSHUD::DrawLabel(const FString& Text, const FLinearColor& Color, float X, float Y, float Scale)
+{
+	if (!Canvas)
+	{
+		return;
+	}
+	FCanvasTextItem Item(FVector2D(X, Y), FText::FromString(Text), GEngine->GetMediumFont(), Color);
+	Item.Scale = FVector2D(Scale, Scale);
+	Item.bOutlined = true;
+	Item.OutlineColor = FLinearColor(0.f, 0.f, 0.f, 0.85f * Color.A);
+	Item.EnableShadow(FLinearColor(0.f, 0.f, 0.f, 0.6f * Color.A), FVector2D(1., 1.));
+	Canvas->DrawItem(Item);
+}
+
+bool AFPSHUD::IsUnderMinimap(const FVector& Screen) const
+{
+	// The minimap's corner (see DrawMinimap), with room for a label's width and height.
+	return Canvas && Screen.X > Canvas->ClipX - MinimapSize - 20.f - 110.f && Screen.Y < 80.f + MinimapSize + 4.f;
 }
 
 FLinearColor AFPSHUD::GetObjectiveColour(const AFPSObjective& Objective) const
@@ -77,12 +99,12 @@ void AFPSHUD::DrawHUD()
 				Theirs += (Theirs.IsEmpty() ? TEXT("") : TEXT(" / ")) + FString::FromInt(Team->GetReserves());
 			}
 		}
-		DrawText(FString::Printf(TEXT("Reserves  %s  vs  %s"), *Mine, *Theirs), FLinearColor::White, W * 0.5f - 110.f, 20.f, nullptr, TextScale);
+		DrawLabel(FString::Printf(TEXT("Reserves  %s  vs  %s"), *Mine, *Theirs), FLinearColor::White, W * 0.5f - 110.f, 20.f, TextScale);
 		if (const AFPSTeamState* MyTeam = GameState->GetTeam(Player->GetTeamId()))
 		{
 			const TCHAR* RoleText = MyTeam->GetRole() == EFPSTeamRole::Attacker ? TEXT("  ATTACKING")
 				: MyTeam->GetRole() == EFPSTeamRole::Defender ? TEXT("  DEFENDING") : TEXT("");
-			DrawText(MyTeam->GetDisplayName().ToString() + RoleText, MyTeam->GetColour(), W * 0.5f - 110.f, 46.f, nullptr, 1.2f);
+			DrawLabel(MyTeam->GetDisplayName().ToString() + RoleText, MyTeam->GetColour(), W * 0.5f - 110.f, 46.f, 1.2f);
 		}
 
 		// The mode, and the race to the score limit in the modes that have one.
@@ -104,19 +126,19 @@ void AFPSHUD::DrawHUD()
 			}
 			ModeLine += FString::Printf(TEXT("   %s  vs  %s   (first to %d)"), *MyScore, *TheirScore, GameState->GetScoreLimit());
 		}
-		DrawText(ModeLine, FLinearColor(0.6f, 0.6f, 0.6f), W * 0.5f - 110.f, 68.f, nullptr, 1.1f);
+		DrawLabel(ModeLine, FLinearColor(0.6f, 0.6f, 0.6f), W * 0.5f - 110.f, 68.f, 1.1f);
 
-		DrawText(FString::Printf(TEXT("K %d   D %d   %s"), Player->GetKills(), Player->GetDeaths(),
+		DrawLabel(FString::Printf(TEXT("K %d   D %d   %s"), Player->GetKills(), Player->GetDeaths(),
 				*FFPSEconomy::FormatAmount(Player->GetMarks()).ToString()),
-			FLinearColor::White, 30.f, 20.f, nullptr, TextScale);
-		DrawText(FString::Printf(TEXT("Fitting: %s"), *Player->GetActiveFittingName().ToString()),
-			FLinearColor(0.6f, 0.6f, 0.6f), 30.f, 46.f, nullptr, 1.1f);
+			FLinearColor::White, 30.f, 20.f, TextScale);
+		DrawLabel(FString::Printf(TEXT("Fitting: %s"), *Player->GetActiveFittingName().ToString()),
+			FLinearColor(0.6f, 0.6f, 0.6f), 30.f, 46.f, 1.1f);
 
 		if (GameState->HasMatchEnded())
 		{
 			const uint8 Winner = GameState->GetWinningTeamId();
 			const TCHAR* Result = Winner == AFPSPlayerState::NoTeam ? TEXT("MATCH OVER") : Winner == Player->GetTeamId() ? TEXT("VICTORY") : TEXT("DEFEAT");
-			DrawText(Result, FLinearColor::Yellow, W * 0.5f - 90.f, H * 0.35f, nullptr, 2.5f);
+			DrawLabel(Result, FLinearColor::Yellow, W * 0.5f - 90.f, H * 0.35f, 2.5f);
 		}
 	}
 
@@ -128,7 +150,7 @@ void AFPSHUD::DrawHUD()
 		// Only when auto-deploying; otherwise the deploy screen is up and says so itself.
 		if (GameState && GameState->IsAutoDeploy() && !GameState->HasMatchEnded())
 		{
-			DrawText(TEXT("Awaiting redeployment"), FLinearColor::White, W * 0.5f - 120.f, H * 0.5f, nullptr, TextScale);
+			DrawLabel(TEXT("Awaiting redeployment"), FLinearColor::White, W * 0.5f - 120.f, H * 0.5f, TextScale);
 		}
 		return;
 	}
@@ -144,7 +166,9 @@ void AFPSHUD::DrawHUD()
 		float Y = H * 0.55f;
 		if (Team && Abilities.Num() > 0)
 		{
-			DrawText(TEXT("[E] next   [Q] use"), FLinearColor(0.6f, 0.6f, 0.6f), W - 440.f, Y - 26.f, nullptr, 1.1f);
+			// A dark panel behind the list: it sits over the floor and the gun, where nothing else keeps it readable.
+			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.45f), W - 452.f, Y - 34.f, 340.f, 44.f + 24.f * Abilities.Num());
+			DrawLabel(TEXT("[E] next   [Q] use"), FLinearColor(0.6f, 0.6f, 0.6f), W - 440.f, Y - 26.f, 1.1f);
 		}
 		for (const UFPSCommandAbilityDef* Ability : Abilities)
 		{
@@ -171,8 +195,8 @@ void AFPSHUD::DrawHUD()
 			default:
 				break;
 			}
-			DrawText(FString::Printf(TEXT("%s %s: %s"), Ability == Selected ? TEXT(">") : TEXT("  "), *Ability->DisplayName.ToString(), *Status),
-				Color, W - 440.f, Y, nullptr, 1.3f);
+			DrawLabel(FString::Printf(TEXT("%s %s: %s"), Ability == Selected ? TEXT(">") : TEXT("  "), *Ability->DisplayName.ToString(), *Status),
+				Color, W - 440.f, Y, 1.3f);
 			Y += 24.f;
 		}
 	}
@@ -188,7 +212,7 @@ void AFPSHUD::DrawHUD()
 		const FString Label = It->IsCaptured() ? FString::Printf(TEXT("OBJ %s  TAKEN"), *It->GetObjectiveName())
 			: It->GetProgress() > 0.f ? FString::Printf(TEXT("OBJ %s  %.0f%%"), *It->GetObjectiveName(), It->GetProgress() * 100.f)
 			: FString::Printf(TEXT("OBJ %s"), *It->GetObjectiveName());
-		DrawText(Label, GetObjectiveColour(**It), Screen.X - 40.f, Screen.Y, nullptr, 1.4f);
+		DrawLabel(Label, GetObjectiveColour(**It), Screen.X - 40.f, Screen.Y, 1.4f);
 	}
 
 	// Enemies revealed by a friendly recon sweep.
@@ -257,13 +281,13 @@ void AFPSHUD::DrawHUD()
 				DrawRect(Color, X - Box, Y + Box - 2.f, Box * 2.f, 2.f);
 				DrawRect(Color, X - Box, Y - Box, 2.f, Box * 2.f);
 				DrawRect(Color, X + Box - 2.f, Y - Box, 2.f, Box * 2.f);
-				DrawText(Range, Color, X - 16.f, Y - Box - 18.f, nullptr, 1.f);
+				DrawLabel(Range, Color, X - 16.f, Y - Box - 18.f, 1.f);
 			}
 			else
 			{
 				DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.6f), X - 7.f, Y - 7.f, 14.f, 14.f);
 				DrawRect(Color, X - 5.f, Y - 5.f, 10.f, 10.f);
-				DrawText(Range, Color, X - 16.f, Y + 9.f, nullptr, 1.f);
+				DrawLabel(Range, Color, X - 16.f, Y + 9.f, 1.f);
 			}
 		}
 	}
@@ -279,7 +303,7 @@ void AFPSHUD::DrawHUD()
 				continue;
 			}
 			const FVector Screen = Canvas->Project(Structure->GetActorLocation() + FVector(0., 0., 250.));
-			if (Screen.Z <= 0. || Screen.X < 0. || Screen.X > W || Screen.Y < 0. || Screen.Y > H)
+			if (Screen.Z <= 0. || Screen.X < 0. || Screen.X > W || Screen.Y < 0. || Screen.Y > H || IsUnderMinimap(Screen))
 			{
 				continue;
 			}
@@ -295,8 +319,8 @@ void AFPSHUD::DrawHUD()
 				continue;
 			}
 			const float Percent = 100.f * Structure->GetIntegrity() / FMath::Max(1.f, Structure->GetMaxIntegrity());
-			DrawText(FString::Printf(TEXT("%s  %.0f%%%s"), *Structure->GetShortName(), Percent,
-				Structure->IsOperational() ? TEXT("") : TEXT("  OFFLINE")), Color, Screen.X - 70.f, Screen.Y, nullptr, 1.1f);
+			DrawLabel(FString::Printf(TEXT("%s  %.0f%%%s"), *Structure->GetShortName(), Percent,
+				Structure->IsOperational() ? TEXT("") : TEXT("  OFFLINE")), Color, Screen.X - 70.f, Screen.Y, 1.1f);
 		}
 	}
 
@@ -313,7 +337,7 @@ void AFPSHUD::DrawHUD()
 			const FVector Screen = Canvas->Project(It->GetActorLocation() + FVector(0., 0., 60.));
 			if (Screen.Z > 0.)
 			{
-				DrawText(It->GetDisplayName(), FLinearColor(0.3f, 0.7f, 1.f), Screen.X - 30.f, Screen.Y, nullptr, 1.f);
+				DrawLabel(It->GetDisplayName(), FLinearColor(0.3f, 0.7f, 1.f), Screen.X - 30.f, Screen.Y, 1.f);
 			}
 		}
 	}
@@ -326,10 +350,10 @@ void AFPSHUD::DrawHUD()
 		const FString Label = bTool
 			? FString::Printf(TEXT("[F] %s (hold)"), *Slot->Def->DisplayName.ToString())
 			: FString::Printf(TEXT("[F] %s  x%d"), *Slot->Def->DisplayName.ToString(), Slot->Charges);
-		DrawText(Label, !bTool && Slot->Charges <= 0 ? FLinearColor(0.6f, 0.6f, 0.6f) : FLinearColor::White, W * 0.5f - 90.f, H - 72.f, nullptr, TextScale);
+		DrawLabel(Label, !bTool && Slot->Charges <= 0 ? FLinearColor(0.6f, 0.6f, 0.6f) : FLinearColor::White, W * 0.5f - 90.f, H - 72.f, TextScale);
 		if (Character->GetEquipment()->GetSlots().Num() > 1)
 		{
-			DrawText(TEXT("[X] next equipment"), FLinearColor(0.6f, 0.6f, 0.6f), W * 0.5f - 90.f, H - 44.f, nullptr, 1.f);
+			DrawLabel(TEXT("[X] next equipment"), FLinearColor(0.6f, 0.6f, 0.6f), W * 0.5f - 90.f, H - 44.f, 1.f);
 		}
 
 		// Repair prompt when facing a damaged friendly structure with the tool out.
@@ -345,7 +369,7 @@ void AFPSHUD::DrawHUD()
 				const AFPSInfrastructure* Structure = Cast<AFPSInfrastructure>(Hit.GetActor());
 				if (Structure && Player && Structure->GetTeamId() == Player->GetTeamId() && Structure->GetIntegrity() < Structure->GetMaxIntegrity())
 				{
-					DrawText(TEXT("Hold [F] to repair"), FLinearColor::White, W * 0.5f - 90.f, H * 0.6f, nullptr, TextScale);
+					DrawLabel(TEXT("Hold [F] to repair"), FLinearColor::White, W * 0.5f - 90.f, H * 0.6f, TextScale);
 				}
 			}
 		}
@@ -364,13 +388,21 @@ void AFPSHUD::DrawHUD()
 		DrawRect(FLinearColor::White, CX - 1.f, CY - 8.f, 2.f, 6.f);
 		DrawRect(FLinearColor::White, CX - 1.f, CY + 2.f, 2.f, 6.f);
 	}
+	else if (Character->IsAiming())
+	{
+		// The sight's aiming dot. The sights are lined up on the centre of the screen, so that is
+		// where it is; it fades in as they settle.
+		const float Alpha = FMath::Clamp((Character->GetAimAlpha() - 0.5f) * 2.f, 0.f, 1.f);
+		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.5f * Alpha), CX - 2.5f, CY - 2.5f, 5.f, 5.f);
+		DrawRect(FLinearColor(1.f, 0.12f, 0.08f, Alpha), CX - 1.5f, CY - 1.5f, 3.f, 3.f);
+	}
 
 	// Shield over armour, bottom left.
 	const FFPSVitals& Vitals = Character->GetHealth()->GetVitals();
 	const float BarW = 260.f;
 	DrawBar(30.f, H - 70.f, BarW, 14.f, Vitals.MaxShield > 0.f ? Vitals.Shield / Vitals.MaxShield : 0.f, FLinearColor(0.2f, 0.6f, 1.f));
 	DrawBar(30.f, H - 50.f, BarW, 14.f, Vitals.MaxArmor > 0.f ? Vitals.Armor / Vitals.MaxArmor : 0.f, FLinearColor(0.9f, 0.6f, 0.15f));
-	DrawText(FString::Printf(TEXT("%.0f / %.0f"), Vitals.Shield, Vitals.Armor), FLinearColor::White, 40.f + BarW, H - 72.f, nullptr, TextScale);
+	DrawLabel(FString::Printf(TEXT("%.0f / %.0f"), Vitals.Shield, Vitals.Armor), FLinearColor::White, 40.f + BarW, H - 72.f, TextScale);
 
 	// Ammo, bottom right.
 	const UFPSWeaponComponent* Weapon = Character->GetWeaponComponent();
@@ -379,8 +411,8 @@ void AFPSHUD::DrawHUD()
 		const FString Ammo = Weapon->IsReloading()
 			? FString(TEXT("Reloading"))
 			: FString::Printf(TEXT("%d / %d"), Weapon->GetAmmoInMagazine(), Weapon->GetReserveAmmo());
-		DrawText(Ammo, FLinearColor::White, W - 200.f, H - 72.f, nullptr, 2.f);
-		DrawText(Def->DisplayName.ToString(), FLinearColor::White, W - 200.f, H - 40.f, nullptr, 1.f);
+		DrawLabel(Ammo, FLinearColor::White, W - 200.f, H - 72.f, 2.f);
+		DrawLabel(Def->DisplayName.ToString(), FLinearColor::White, W - 200.f, H - 40.f, 1.f);
 	}
 }
 
@@ -426,8 +458,8 @@ void AFPSHUD::DrawCalloutWheel()
 
 		const FVector2D At = FVector2D(CX, CY) + FFPSCalloutWheel::GetDirection(Index) * Ring;
 		const FLinearColor Color = GetCalloutColour(Options[Index]);
-		DrawText(Label, bSelected ? Color : FLinearColor(0.7f, 0.7f, 0.7f),
-			static_cast<float>(At.X) - LabelW * 0.5f, static_cast<float>(At.Y) - LabelH * 0.5f, nullptr, Scale);
+		DrawLabel(Label, bSelected ? Color : FLinearColor(0.7f, 0.7f, 0.7f),
+			static_cast<float>(At.X) - LabelW * 0.5f, static_cast<float>(At.Y) - LabelH * 0.5f, Scale);
 		if (bSelected)
 		{
 			DrawRect(Color, static_cast<float>(At.X) - LabelW * 0.5f, static_cast<float>(At.Y) + LabelH * 0.5f + 2.f, LabelW, 2.f);
@@ -441,7 +473,7 @@ void AFPSHUD::DrawCalloutWheel()
 	DrawRect(FLinearColor::White, X - 3.f, Y - 3.f, 6.f, 6.f);
 	if (Selection == INDEX_NONE)
 	{
-		DrawText(TEXT("release to cancel"), FLinearColor(0.7f, 0.7f, 0.7f), CX - 52.f, CY + 14.f, nullptr, 1.f);
+		DrawLabel(TEXT("release to cancel"), FLinearColor(0.7f, 0.7f, 0.7f), CX - 52.f, CY + 14.f, 1.f);
 	}
 }
 
@@ -492,13 +524,14 @@ void AFPSHUD::DrawMinimap()
 	const FLinearColor Offline(0.6f, 0.6f, 0.6f);
 
 	// Frame.
-	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.55f), CentreX - Half, CentreY - Half, MinimapSize, MinimapSize);
+	// Nearly opaque: anything in the world seen through it reads as a blip.
+	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.85f), CentreX - Half, CentreY - Half, MinimapSize, MinimapSize);
 	const FLinearColor Border(1.f, 1.f, 1.f, 0.6f);
 	DrawLine(CentreX - Half, CentreY - Half, CentreX + Half, CentreY - Half, Border);
 	DrawLine(CentreX - Half, CentreY + Half, CentreX + Half, CentreY + Half, Border);
 	DrawLine(CentreX - Half, CentreY - Half, CentreX - Half, CentreY + Half, Border);
 	DrawLine(CentreX + Half, CentreY - Half, CentreX + Half, CentreY + Half, Border);
-	DrawText(FString::Printf(TEXT("%.0f m"), MinimapRange / 100.f), Border, CentreX - Half + 4.f, CentreY + Half - 16.f, nullptr, 0.9f);
+	DrawLabel(FString::Printf(TEXT("%.0f m"), MinimapRange / 100.f), Border, CentreX - Half + 4.f, CentreY + Half - 16.f, 0.9f);
 
 	FVector2D At;
 
@@ -521,7 +554,7 @@ void AFPSHUD::DrawMinimap()
 	{
 		if (It->IsActive() && ToMap(It->GetActorLocation(), true, At))
 		{
-			DrawText(It->GetObjectiveName(), GetObjectiveColour(**It), At.X - 5.f, At.Y - 8.f, nullptr, 1.2f);
+			DrawLabel(It->GetObjectiveName(), GetObjectiveColour(**It), At.X - 5.f, At.Y - 8.f, 1.2f);
 		}
 	}
 

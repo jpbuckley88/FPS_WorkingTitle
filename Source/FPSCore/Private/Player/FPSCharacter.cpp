@@ -1,5 +1,6 @@
 #include "Player/FPSCharacter.h"
 #include "Player/FPSCharacterMovementComponent.h"
+#include "Combat/FPSExplosion.h"
 #include "Combat/FPSHealthComponent.h"
 #include "Combat/FPSWeaponComponent.h"
 #include "Combat/FPSEquipmentComponent.h"
@@ -18,10 +19,21 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/Controller.h"
+#include "HAL/IConsoleManager.h"
 #include "Net/UnrealNetwork.h"
 #include "UObject/ConstructorHelpers.h"
+
+namespace
+{
+	TAutoConsoleVariable<float> CVarAimGunShrink(
+		TEXT("fps.AimGunShrink"),
+		1.f,
+		TEXT("How much of the aiming zoom the first-person gun is spared: 1 keeps it the size it is at the hip, 0 lets it be magnified with the view."));
+}
 
 AFPSCharacter::AFPSCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UFPSCharacterMovementComponent>(ACharacter::CharacterMovementComponentName))
@@ -36,6 +48,10 @@ AFPSCharacter::AFPSCharacter(const FObjectInitializer& ObjectInitializer)
 	Camera->SetEnableFirstPersonScale(true);
 	Camera->SetFirstPersonScale(FirstPersonScale);
 	HipFieldOfView = Camera->FieldOfView;
+	// No motion blur in first person: it smears the gun whenever the view moves against it, and
+	// turns a fast turn to mush.
+	Camera->PostProcessSettings.bOverride_MotionBlurAmount = true;
+	Camera->PostProcessSettings.MotionBlurAmount = 0.f;
 
 	PlaceholderBody = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("PlaceholderBody"));
 	PlaceholderBody->SetupAttachment(GetCapsuleComponent());
@@ -67,6 +83,25 @@ AFPSCharacter::AFPSCharacter(const FObjectInitializer& ObjectInitializer)
 	WorldWeaponMesh->SetRelativeLocation(WorldWeaponOffset);
 	WorldWeaponMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	WorldWeaponMesh->SetOwnerNoSee(true);
+
+	ViewMuzzleFlash = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("ViewMuzzleFlash"));
+	ViewMuzzleFlash->SetupAttachment(ViewWeaponMesh);
+	ViewMuzzleFlash->SetOnlyOwnerSee(true);
+	ViewMuzzleFlash->SetFirstPersonPrimitiveType(EFirstPersonPrimitiveType::FirstPerson);
+
+	WorldMuzzleFlash = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("WorldMuzzleFlash"));
+	WorldMuzzleFlash->SetupAttachment(WorldWeaponMesh);
+	WorldMuzzleFlash->SetOwnerNoSee(true);
+
+	for (UStaticMeshComponent* Flash : { ViewMuzzleFlash.Get(), WorldMuzzleFlash.Get() })
+	{
+		Flash->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Flash->SetCastShadow(false);
+		Flash->SetCanEverAffectNavigation(false);
+		Flash->SetVisibility(false);
+		// It points where the gun points whichever way the muzzle bone happens to face.
+		Flash->SetUsingAbsoluteRotation(true);
+	}
 
 	// Weapon traces use the visibility channel; the capsule is the hit volume for now.
 	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
@@ -105,6 +140,9 @@ void AFPSCharacter::RefreshWeaponMesh()
 		ViewWeaponMesh->SetRelativeLocation(Def->ViewOffset);
 	}
 
+	SetUpMuzzleFlash(ViewMuzzleFlash, ViewWeaponMesh);
+	SetUpMuzzleFlash(WorldMuzzleFlash, WorldWeaponMesh);
+
 	// The arms only make sense with the gun and the pose that puts their hands on it.
 	USkeletalMesh* ArmsMesh = GunMesh ? Def->ArmsMesh.LoadSynchronous() : nullptr;
 	UAnimationAsset* HoldPose = ArmsMesh ? Def->ArmsHoldPose.LoadSynchronous() : nullptr;
@@ -142,10 +180,84 @@ void AFPSCharacter::TickAim(float DeltaSeconds)
 
 	// Ease both ends so the gun settles into the eye instead of stopping dead.
 	const float Eased = FMath::SmoothStep(0.f, 1.f, AimAlpha);
-	Camera->SetFieldOfView(FMath::Lerp(HipFieldOfView, Def ? Def->AimFieldOfView : HipFieldOfView, Eased));
+	const float FieldOfView = FMath::Lerp(HipFieldOfView, Def ? Def->AimFieldOfView : HipFieldOfView, Eased);
+	Camera->SetFieldOfView(FieldOfView);
+
+	// Zooming the view in would magnify the gun with everything else, until its receiver and
+	// front sight fill the middle of the screen. Squeezing it towards the line of sight by the
+	// same amount keeps it the size it is at the hip, as if it were drawn at the hip's field of view.
+	const float Magnified = FMath::Tan(FMath::DegreesToRadians(FieldOfView * 0.5f)) / FMath::Tan(FMath::DegreesToRadians(HipFieldOfView * 0.5f));
+	const float GunZoom = FMath::Lerp(1.f, Magnified, FMath::Clamp(CVarAimGunShrink.GetValueOnGameThread(), 0.f, 1.f));
+	ViewWeaponMesh->SetRelativeScale3D(FVector(1., GunZoom, GunZoom));
+
+	// The gun's own kick: a damped spring back to rest, stepped finely so a slow frame cannot blow it up.
+	float Remaining = FMath::Min(DeltaSeconds, 0.1f);
+	while (Remaining > 0.f)
+	{
+		const float Step = FMath::Min(Remaining, 1.f / 240.f);
+		Remaining -= Step;
+		GunKickVelocity += (-GunKickStiffness * GunKickStiffness * GunKick - 2.f * GunKickStiffness * GunKickVelocity) * Step;
+		GunKick += GunKickVelocity * Step;
+	}
+
 	if (Def)
 	{
-		ViewWeaponMesh->SetRelativeLocation(FMath::Lerp(Def->ViewOffset, Def->AimViewOffset, Eased));
+		const float Kick = GunKick * FMath::Lerp(1.f, AimGunKickScale, Eased);
+		FVector Offset = FMath::Lerp(Def->ViewOffset, Def->AimViewOffset, Eased);
+		Offset.Y *= GunZoom;
+		Offset.Z *= GunZoom;
+		ViewWeaponMesh->SetRelativeLocation(Offset + FVector(-GunKickBack * Kick, 0., 0.));
+		ViewWeaponMesh->SetRelativeRotation(FRotator(GunKickPitch * Kick, 0., 0.));
+	}
+}
+
+void AFPSCharacter::SetUpMuzzleFlash(UStaticMeshComponent* Flash, USkeletalMeshComponent* Gun)
+{
+	Flash->SetVisibility(false);
+	const bool bHasMuzzle = Gun->GetSkeletalMeshAsset() && Gun->DoesSocketExist(UFPSWeaponDef::MuzzleSocketName);
+	if (!bHasMuzzle)
+	{
+		Flash->SetStaticMesh(nullptr);
+		return;
+	}
+
+	// The same glowing ball the tracers and explosions are made of; no flash without that content.
+	UMaterialInterface* Glow = LoadObject<UMaterialInterface>(nullptr, FFPSEffectAssets::GlowMaterialPath);
+	Flash->SetStaticMesh(Glow ? LoadObject<UStaticMesh>(nullptr, FFPSEffectAssets::SpherePath) : nullptr);
+	Flash->AttachToComponent(Gun, FAttachmentTransformRules::SnapToTargetNotIncludingScale, UFPSWeaponDef::MuzzleSocketName);
+	if (Glow && !Cast<UMaterialInstanceDynamic>(Flash->GetMaterial(0)))
+	{
+		Flash->SetMaterial(0, Glow);
+		if (UMaterialInstanceDynamic* Material = Flash->CreateDynamicMaterialInstance(0))
+		{
+			Material->SetVectorParameterValue(FFPSEffectAssets::ColorParameter, FLinearColor(40.f, 24.f, 7.f));
+			Material->SetScalarParameterValue(FFPSEffectAssets::EdgePowerParameter, 1.5f);
+		}
+	}
+}
+
+void AFPSCharacter::NotifyShotFired()
+{
+	const bool bLocal = IsLocallyControlled();
+	UStaticMeshComponent* Flash = bLocal ? ViewMuzzleFlash : WorldMuzzleFlash;
+	const USkeletalMeshComponent* Gun = bLocal ? ViewWeaponMesh : WorldWeaponMesh;
+	if (Flash->GetStaticMesh() && GetNetMode() != NM_DedicatedServer)
+	{
+		// No two flashes alike: a different size and a different twist each shot.
+		const float Size = FMath::FRandRange(0.75f, 1.25f) * (bLocal ? FMath::Lerp(1.f, AimMuzzleFlashScale, AimAlpha) : 1.f);
+		const FRotator Barrel = Gun->GetComponentRotation();
+		Flash->SetWorldRotation(FRotator(Barrel.Pitch, Barrel.Yaw, FMath::FRandRange(0.f, 360.f)));
+		// The engine sphere is 100 units across.
+		Flash->SetRelativeScale3D(FVector(MuzzleFlashSize.X, MuzzleFlashSize.Y, MuzzleFlashSize.Y * FMath::FRandRange(0.7f, 1.f)) * Size * 0.01);
+		Flash->SetVisibility(true);
+		MuzzleFlashUntil = GetWorld()->GetTimeSeconds() + MuzzleFlashSeconds;
+	}
+
+	if (bLocal)
+	{
+		// The speed that carries a critically damped spring to a peak of 1. Shots in a burst add
+		// up, but not without limit: the gun is held, it does not walk back into the camera.
+		GunKickVelocity = FMath::Min(GunKickVelocity + GunKickStiffness * UE_EULERS_NUMBER, GunKickStiffness * UE_EULERS_NUMBER * 1.6f);
 	}
 }
 
@@ -377,10 +489,12 @@ void AFPSCharacter::TickHeadBob(float DeltaSeconds)
 		BobPhase = FMath::Fmod(BobPhase + UE_PI * Speed / StepLength * DeltaSeconds, UE_TWO_PI);
 	}
 
-	// A foot lands at each multiple of pi. The view falls onto the step and is caught sharply,
-	// then rises more slowly through the stride; that asymmetry is what gives it weight.
+	// A foot lands at each multiple of pi, where the view is at its lowest; it rises through the
+	// stride and comes down a little faster onto the next step, which gives it weight. The curve
+	// is level where it wraps, so the view never jumps: a step in the view reads as a stutter,
+	// and throws the gun (which does not bob) across the screen for a frame.
 	const float Stride = FMath::Fmod(BobPhase, UE_PI) / UE_PI;
-	const float Dip = FMath::Pow(1.f - Stride, 2.5f);
+	const float Dip = 0.5f + 0.5f * FMath::Cos(UE_TWO_PI * FMath::Pow(Stride, 1.2f));
 	const float Sway = FMath::Sin(BobPhase);
 
 	const FVector Offset(
@@ -410,6 +524,12 @@ void AFPSCharacter::Tick(float DeltaSeconds)
 			TickAim(DeltaSeconds);
 			TickHeadBob(DeltaSeconds);
 		}
+	}
+	if (MuzzleFlashUntil > 0. && GetWorld()->GetTimeSeconds() >= MuzzleFlashUntil)
+	{
+		MuzzleFlashUntil = 0.;
+		ViewMuzzleFlash->SetVisibility(false);
+		WorldMuzzleFlash->SetVisibility(false);
 	}
 	if (bEquipmentHeld && HasAuthority())
 	{

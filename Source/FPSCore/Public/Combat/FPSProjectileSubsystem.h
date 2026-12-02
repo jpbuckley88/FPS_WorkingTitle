@@ -72,6 +72,14 @@ private:
 		float Age = 0.f;
 	};
 
+	/** The mark a bullet leaves on what it hit, which stays for a few seconds to show where shots landed. */
+	struct FMark
+	{
+		FVector Location;
+		FVector Normal;
+		float Age = 0.f;
+	};
+
 	/** Moves one bullet. False when it has hit something or is spent. */
 	bool Advance(FBullet& Bullet, float DeltaTime);
 
@@ -82,6 +90,9 @@ private:
 	TArray<FBullet> Bullets;
 	TArray<FImpact> Impacts;
 
+	/** Oldest first. */
+	TArray<FMark> Marks;
+
 	UPROPERTY(Transient)
 	TObjectPtr<AActor> Renderer;
 
@@ -90,4 +101,14 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UInstancedStaticMeshComponent> ImpactFlashes;
+
+	/** A mark is a dark scorch with a pale chip at its centre, so it shows on light and dark surfaces alike. */
+	UPROPERTY(Transient)
+	TObjectPtr<UInstancedStaticMeshComponent> MarkScorches;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInstancedStaticMeshComponent> MarkChips;
+
+public:
+	int32 GetNumMarks() const { return Marks.Num(); }
 };
