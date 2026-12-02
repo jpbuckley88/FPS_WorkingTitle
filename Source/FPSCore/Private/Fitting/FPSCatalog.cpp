@@ -62,6 +62,17 @@ UFPSCatalog::UFPSCatalog()
 	Longarm->MaxReserveAmmo = 50;
 	Longarm->bAutomatic = false;
 
+	// One hard jolt up and to the left, with no weave. It settles in time for a paced second
+	// shot; fired as fast as it will go, the kicks pile up.
+	Longarm->Recoil.ClimbDegrees = 1.9f;
+	Longarm->Recoil.MaxClimbDegrees = 7.f;
+	Longarm->Recoil.DriftDegrees = -0.3f;
+	Longarm->Recoil.SwayDegrees = 0.f;
+	Longarm->Recoil.ScatterDegrees = 0.25f;
+	Longarm->Recoil.AimMultiplier = 0.6f;
+	Longarm->Recoil.RecoveryDelay = 0.08f;
+	Longarm->Recoil.RecoveryRate = 6.f;
+
 	AddModule<UFPSModuleDef>(TEXT("Module.ShieldExtender"), TEXT("ShieldExtender"), INVTEXT("Shield Extender"), EFPSSlotType::High, 20, 10, 150)
 		->ShieldBonus = 40.f;
 	AddModule<UFPSModuleDef>(TEXT("Module.ShieldBooster"), TEXT("ShieldBooster"), INVTEXT("Shield Booster"), EFPSSlotType::High, 35, 18, 300)

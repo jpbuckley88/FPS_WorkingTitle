@@ -395,6 +395,87 @@ bool FFPSAimSpreadTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FFPSRecoilTest, "FPS.Combat.Recoil",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FFPSRecoilTest::RunTest(const FString& Parameters)
+{
+	FFPSRecoilProfile Profile;
+	Profile.ClimbDegrees = 1.f;
+	Profile.MaxClimbDegrees = 3.5f;
+	Profile.DriftDegrees = 0.f;
+	Profile.SwayDegrees = 0.5f;
+	Profile.SwayShots = 4;
+	Profile.ScatterDegrees = 0.2f;
+	Profile.AimMultiplier = 0.5f;
+	Profile.RecoveryDelay = 0.2f;
+	Profile.RecoveryRate = 10.f;
+
+	const FVector2D NoLuck = FVector2D::ZeroVector;
+
+	// The kick of a shot.
+	TestTrue(TEXT("the first shot kicks up and to the right"), Profile.GetKick(0, false, NoLuck).Equals(FVector2D(0.5, 1.), 1e-4));
+	TestTrue(TEXT("a quarter through the weave the kick is straight up"), Profile.GetKick(1, false, NoLuck).Equals(FVector2D(0., 1.), 1e-4));
+	TestTrue(TEXT("half way through it kicks to the left"), Profile.GetKick(2, false, NoLuck).Equals(FVector2D(-0.5, 1.), 1e-4));
+	TestTrue(TEXT("the weave repeats"), Profile.GetKick(4, false, NoLuck).Equals(Profile.GetKick(0, false, NoLuck), 1e-4));
+	TestTrue(TEXT("aiming scales the whole kick"), Profile.GetKick(0, true, NoLuck).Equals(FVector2D(0.25, 0.5), 1e-4));
+	TestTrue(TEXT("luck moves the kick by the scatter"), Profile.GetKick(1, false, FVector2D(1., -1.)).Equals(FVector2D(0.2, 0.9), 1e-4));
+
+	// A burst, a shot every 0.1 s.
+	FFPSRecoilState State;
+	TestTrue(TEXT("no recoil before the first shot"), State.GetOffset(Profile, 0.).IsZero());
+	State.AddShot(Profile, 0., false, NoLuck);
+	TestTrue(TEXT("the offset holds through the delay"), State.GetOffset(Profile, 0.15).Equals(FVector2D(0.5, 1.), 1e-4));
+	State.AddShot(Profile, 0.1, false, NoLuck);
+	State.AddShot(Profile, 0.2, false, NoLuck);
+	TestTrue(TEXT("kicks add up through a burst"), State.GetOffset(Profile, 0.2).Equals(FVector2D(0., 3.), 1e-4));
+	State.AddShot(Profile, 0.3, false, NoLuck);
+	State.AddShot(Profile, 0.4, false, NoLuck);
+	TestEqual(TEXT("the climb stops at its limit"), State.GetOffset(Profile, 0.4).Y, 3.5);
+	TestEqual(TEXT("the burst is five shots long"), State.ShotsInBurst, 5);
+
+	// Settling back.
+	const FVector2D Peak = State.GetOffset(Profile, 0.4);
+	const FVector2D Settling = State.GetOffset(Profile, 0.4 + 0.2 + 0.1);
+	TestTrue(TEXT("after the delay the view settles back"), Settling.Equals(Peak * FMath::Exp(-1.), 1e-4));
+	TestTrue(TEXT("and arrives"), State.GetOffset(Profile, 5.).IsZero());
+
+	// A shot once the view has begun to settle starts the weave again, on top of what is left.
+	const FVector2D Left = State.GetOffset(Profile, 0.7);
+	const FVector2D Kick = State.AddShot(Profile, 0.7, false, NoLuck);
+	TestEqual(TEXT("a pause restarts the burst"), State.ShotsInBurst, 1);
+	TestTrue(TEXT("the restarted burst kicks like a first shot"), Kick.Equals(Profile.GetKick(0, false, NoLuck), 1e-4));
+	TestTrue(TEXT("the kick lands on top of what had not settled"), State.GetOffset(Profile, 0.7).Equals(Left + Kick, 1e-4));
+
+	// The owning client, fed the server's kicks, ends up where the server is.
+	FFPSRecoilState Server;
+	FFPSRecoilState Client;
+	for (int32 Shot = 0; Shot < 8; ++Shot)
+	{
+		const double Now = Shot * 0.1;
+		Client.AddKick(Profile, Now, Server.AddShot(Profile, Now, Shot % 2 == 0, FVector2D(0.3, -0.6)));
+	}
+	TestTrue(TEXT("a client fed the server's kicks matches it"), Client.GetOffset(Profile, 1.).Equals(Server.GetOffset(Profile, 1.), 1e-6));
+
+	// Every gun in the catalogue kicks, and no two kick alike.
+	TArray<const UFPSWeaponDef*> Guns;
+	for (UFPSModuleDef* Module : UFPSCatalog::Get().GetModules(EFPSSlotType::Primary))
+	{
+		if (const UFPSWeaponDef* Gun = Cast<UFPSWeaponDef>(Module))
+		{
+			TestTrue(*FString::Printf(TEXT("%s: kicks"), *Gun->DisplayName.ToString()), Gun->Recoil.ClimbDegrees > 0.f);
+			for (const UFPSWeaponDef* Other : Guns)
+			{
+				TestFalse(*FString::Printf(TEXT("%s and %s: different recoil"), *Gun->DisplayName.ToString(), *Other->DisplayName.ToString()),
+					FFPSRecoilProfile::StaticStruct()->CompareScriptStruct(&Gun->Recoil, &Other->Recoil, PPF_None));
+			}
+			Guns.Add(Gun);
+		}
+	}
+	TestTrue(TEXT("the catalogue has more than one gun"), Guns.Num() > 1);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FFPSWeaponMeshTest, "FPS.Fitting.WeaponMeshes",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 

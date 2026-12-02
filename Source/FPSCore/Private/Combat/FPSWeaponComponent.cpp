@@ -44,12 +44,29 @@ void UFPSWeaponComponent::SetWeapon(UFPSWeaponDef* InWeapon)
 	ReserveAmmo = Weapon ? Weapon->MaxReserveAmmo : 0;
 	bReloading = false;
 	bTriggerHeld = false;
+	RecoilState = FFPSRecoilState();
 	OnWeaponChanged.Broadcast();
 }
 
 void UFPSWeaponComponent::OnRep_Weapon()
 {
+	RecoilState = FFPSRecoilState();
 	OnWeaponChanged.Broadcast();
+}
+
+FVector2D UFPSWeaponComponent::GetRecoilOffset() const
+{
+	const UWorld* World = GetWorld();
+	return Weapon && World ? RecoilState.GetOffset(Weapon->Recoil, World->GetTimeSeconds()) : FVector2D::ZeroVector;
+}
+
+void UFPSWeaponComponent::ClientShotKicked_Implementation(FVector2D Kick)
+{
+	// The server's own state already has the kick; this also runs there for a pawn nobody remote owns.
+	if (Weapon && !GetOwner()->HasAuthority())
+	{
+		RecoilState.AddKick(Weapon->Recoil, GetWorld()->GetTimeSeconds(), Kick);
+	}
 }
 
 void UFPSWeaponComponent::SetTriggerHeld(bool bHeld)
@@ -100,14 +117,23 @@ void UFPSWeaponComponent::FireShot()
 	--AmmoInMagazine;
 	LastShotTime = GetWorld()->GetTimeSeconds();
 
+	// The aim already carries the recoil of the shots before this one (AFPSCharacter::GetViewRotation).
 	const FVector Origin = Pawn->GetPawnViewLocation();
 	const FVector Aim = Pawn->GetBaseAimRotation().Vector();
 	const AFPSCharacter* Aimer = Cast<AFPSCharacter>(Pawn);
-	const float Spread = Weapon->GetSpreadDegrees(Aimer && Aimer->IsAiming());
-	const FVector Direction = FMath::VRandCone(Aim, FMath::DegreesToRadians(Spread));
+	const bool bAiming = Aimer && Aimer->IsAiming();
+	const FVector Direction = FMath::VRandCone(Aim, FMath::DegreesToRadians(Weapon->GetSpreadDegrees(bAiming)));
 
 	LaunchBullet(Origin, Direction, Weapon->Damage);
 	MulticastShotFired(Origin, Direction);
+
+	// This shot flew true to the aim; its kick throws off the next.
+	const FVector2D Luck(FMath::FRandRange(-1.f, 1.f), FMath::FRandRange(-1.f, 1.f));
+	const FVector2D Kick = RecoilState.AddShot(Weapon->Recoil, LastShotTime, bAiming, Luck);
+	if (!Pawn->IsLocallyControlled())
+	{
+		ClientShotKicked(Kick);
+	}
 
 	if (AmmoInMagazine <= 0)
 	{

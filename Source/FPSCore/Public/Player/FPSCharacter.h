@@ -35,6 +35,13 @@ public:
 	virtual float TakeDamage(float DamageAmount, const FDamageEvent& DamageEvent, AController* EventInstigator, AActor* DamageCauser) override;
 	virtual void FellOutOfWorld(const UDamageType& DamageType) override;
 
+	/**
+	 * Where the character is looking: the player's aim plus however far recoil has thrown the gun
+	 * off it. The camera, the gun fixed to it and the server's shots all follow this, so the
+	 * centre of the screen is always where the next bullet goes.
+	 */
+	virtual FRotator GetViewRotation() const override;
+
 	/** Server only. Sets shield, armour and weapon from the fitting. */
 	void ApplyFitting(const FFPSFitting& Fitting);
 

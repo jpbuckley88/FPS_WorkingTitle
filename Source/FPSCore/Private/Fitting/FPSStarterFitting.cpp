@@ -40,6 +40,17 @@ UFPSStarterRifleDef::UFPSStarterRifleDef()
 	MagazineSize = 30;
 	MaxReserveAmmo = 120;
 
+	// An easy gun to learn: a steady climb that tops out early, with a slow weave to ride.
+	Recoil.ClimbDegrees = 0.42f;
+	Recoil.MaxClimbDegrees = 5.5f;
+	Recoil.DriftDegrees = 0.04f;
+	Recoil.SwayDegrees = 0.2f;
+	Recoil.SwayShots = 9;
+	Recoil.ScatterDegrees = 0.08f;
+	Recoil.AimMultiplier = 0.7f;
+	Recoil.RecoveryDelay = 0.14f;
+	Recoil.RecoveryRate = 9.f;
+
 	// Stand-in until each faction has its own weapons and arms: everyone's starter rifle looks like the Cinder one.
 	ArmsMesh = TSoftObjectPtr<USkeletalMesh>(FSoftObjectPath(TEXT("/Game/Characters/Arms/Cinder/SK_Cinder_Arms.SK_Cinder_Arms")));
 	ArmsHoldPose = TSoftObjectPtr<UAnimationAsset>(FSoftObjectPath(TEXT("/Game/Characters/Arms/Cinder/A_Cinder_Arms_RifleHold.A_Cinder_Arms_RifleHold")));

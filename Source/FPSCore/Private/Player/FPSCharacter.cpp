@@ -121,6 +121,19 @@ bool AFPSCharacter::IsAiming() const
 	return !bDead && Movement && Movement->IsAiming() && Weapon->GetWeapon() != nullptr;
 }
 
+FRotator AFPSCharacter::GetViewRotation() const
+{
+	FRotator View = Super::GetViewRotation();
+	const FVector2D Recoil = Weapon ? Weapon->GetRecoilOffset() : FVector2D::ZeroVector;
+	if (!Recoil.IsZero())
+	{
+		// Recoil cannot push the view over the top any more than the mouse can.
+		View.Pitch = FMath::Clamp(FRotator::NormalizeAxis(View.Pitch) + Recoil.Y, -89.9, 89.9);
+		View.Yaw += Recoil.X;
+	}
+	return View;
+}
+
 void AFPSCharacter::TickAim(float DeltaSeconds)
 {
 	const UFPSWeaponDef* Def = Weapon->GetWeapon();

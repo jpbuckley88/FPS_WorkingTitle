@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Fitting/FPSFittingTypes.h"
+#include "Combat/FPSRecoil.h"
 #include "FPSWeaponDef.generated.h"
 
 class UAnimationAsset;
@@ -52,6 +53,10 @@ public:
 
 	/** The cone a shot scatters in, which depends on whether it was aimed. The server and any UI share this. */
 	float GetSpreadDegrees(bool bAiming) const { return bAiming ? SpreadDegrees * AimSpreadMultiplier : SpreadDegrees; }
+
+	/** How the gun kicks. Each gun's is its own. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weapon")
+	FFPSRecoilProfile Recoil;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weapon", meta = (ClampMin = 1))
 	int32 MagazineSize = 30;

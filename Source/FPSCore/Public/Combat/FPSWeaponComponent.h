@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
 #include "Engine/NetSerialization.h"
+#include "Combat/FPSRecoil.h"
 #include "FPSWeaponComponent.generated.h"
 
 class UFPSWeaponDef;
@@ -46,12 +47,22 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Weapon")
 	bool IsReloading() const { return bReloading; }
 
+	/**
+	 * How far recoil has the gun off its holder's aim right now, in degrees: X to the right,
+	 * Y up. Only known on the server and the owning client; zero for everyone else.
+	 */
+	FVector2D GetRecoilOffset() const;
+
 	/** Fires on the server and on clients whenever a different weapon (or none) is equipped. */
 	FSimpleMulticastDelegate OnWeaponChanged;
 
 private:
 	void FireShot();
 	void FinishReload();
+
+	/** Tells the owner how far the server's shot kicked, so their view shows where the next bullet will go. */
+	UFUNCTION(Client, Unreliable)
+	void ClientShotKicked(FVector2D Kick);
 
 	UFUNCTION(NetMulticast, Unreliable)
 	void MulticastShotFired(FVector_NetQuantize Origin, FVector_NetQuantizeNormal Direction);
@@ -73,6 +84,9 @@ private:
 
 	UPROPERTY(Replicated)
 	bool bReloading = false;
+
+	/** The server's is the real one; the owning client's is a copy fed by ClientShotKicked. */
+	FFPSRecoilState RecoilState;
 
 	bool bTriggerHeld = false;
 	double LastShotTime = -1000.0;
