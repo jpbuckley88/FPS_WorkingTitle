@@ -2,6 +2,8 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/SaveGame.h"
+#include "Backend/FPSBackendTypes.h"
+#include "Economy/FPSEconomy.h"
 #include "Fitting/FPSCatalog.h"
 #include "FPSProfileSave.generated.h"
 
@@ -19,9 +21,12 @@ struct FPSCORE_API FFPSSavedFitting
 
 /**
  * What the game remembers about the local player between sessions: the fittings they have
- * built and the last server they joined. Kept on this machine only; the server trusts none of
- * it and validates every fitting it is sent. Fittings are stored as catalogue ids, so one that
- * names something no longer in the catalogue is kept but cannot be used.
+ * built, their account on the back end and the last server they joined. Kept on this machine
+ * only. With a back end the marks and the clan live there, under that account; Marks here is
+ * the wallet for play with no back end, which a server has to take on trust
+ * (AFPSPlayerController::ServerReportWallet). Fittings are stored as
+ * catalogue ids, so one that names something no longer in the catalogue is kept but cannot be
+ * used.
  */
 UCLASS()
 class FPSCORE_API UFPSProfileSave : public USaveGame
@@ -53,6 +58,14 @@ public:
 
 	UPROPERTY()
 	TArray<FFPSSavedFitting> Fittings;
+
+	/** The balance as of the last match played with no back end. A profile saved before marks existed loads with the starting balance. */
+	UPROPERTY()
+	int32 Marks = FFPSEconomy::StartingBalance;
+
+	/** The player's account, once the game has made one. Whoever has this has the account. */
+	UPROPERTY()
+	FFPSBackendCredentials Backend;
 
 	UPROPERTY()
 	FString LastJoinAddress;

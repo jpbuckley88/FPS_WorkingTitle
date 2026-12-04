@@ -29,6 +29,8 @@ namespace FPSMenuStyle
 	const FLinearColor MutedColour(0.55f, 0.58f, 0.62f, 1.f);
 	const FLinearColor BadColour(0.9f, 0.3f, 0.25f, 1.f);
 	const FLinearColor GoodColour(0.35f, 0.8f, 0.45f, 1.f);
+	/** Members of the player's clan in a list of players. */
+	const FLinearColor ClanColour(0.95f, 0.75f, 0.3f, 1.f);
 
 	FSlateFontInfo Font(int32 Size, bool bBold = false);
 
@@ -50,8 +52,11 @@ namespace FPSMenuStyle
 
 	TSharedRef<SBorder> Panel(const TSharedRef<SWidget>& Content, const FMargin& Padding = FMargin(24.f));
 
-	/** Several lines: frame, shield and armour, budget use, then each module. */
+	/** Several lines: frame, shield and armour, budget use, the cost to deploy, then each module. */
 	FText DescribeFitting(const FFPSFitting& Fitting);
+
+	/** "1,250 Marks", or "free". */
+	FText DescribePrice(int32 Price);
 
 	/** Why a fitting cannot be used, in a sentence. Empty for EFPSFittingError::None. */
 	FText DescribeFittingError(EFPSFittingError Error);

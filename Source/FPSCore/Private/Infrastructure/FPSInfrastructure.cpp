@@ -130,5 +130,6 @@ FString AFPSInfrastructure::GetShortName() const
 	{
 		Name.RightChopInline(Dot + 1);
 	}
-	return Name;
+	// "MortarBattery" is the tag; players read "Mortar Battery".
+	return FName::NameToDisplayString(Name, /*bIsBool*/ false);
 }

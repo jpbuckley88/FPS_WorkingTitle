@@ -1,11 +1,15 @@
 #include "Command/FPSCommandEffect.h"
 #include "Command/FPSCommandAbilityDef.h"
+#include "Combat/FPSBallistics.h"
 #include "Combat/FPSHealthComponent.h"
+#include "Combat/FPSShell.h"
 #include "Combat/FPSWeaponComponent.h"
 #include "Deployable/FPSDeployable.h"
 #include "FPSGameplayTags.h"
 #include "Game/FPSGameMode.h"
 #include "Game/FPSPlayerState.h"
+#include "Infrastructure/FPSInfrastructure.h"
+#include "Infrastructure/FPSInfrastructureSubsystem.h"
 #include "Player/FPSCharacter.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -83,10 +87,37 @@ void AFPSCommandEffect::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Ou
 	DOREPLIFETIME(AFPSCommandEffect, TeamId);
 }
 
-void AFPSCommandEffect::InitEffect(AController* InLeader, uint8 InTeamId)
+void AFPSCommandEffect::InitEffect(AController* InLeader, uint8 InTeamId, const UFPSCommandAbilityDef* InAbility)
 {
 	Leader = InLeader;
 	TeamId = InTeamId;
+	Ability = InAbility;
+}
+
+AFPSInfrastructure* AFPSCommandEffect::FindSourceStructure() const
+{
+	const UFPSInfrastructureSubsystem* Structures = GetWorld()->GetSubsystem<UFPSInfrastructureSubsystem>();
+	if (!Structures || !Ability.IsValid() || !Ability->RequiredInfrastructure.IsValid())
+	{
+		return nullptr;
+	}
+
+	AFPSInfrastructure* Nearest = nullptr;
+	double NearestDistance = TNumericLimits<double>::Max();
+	for (AFPSInfrastructure* Structure : Structures->GetAll())
+	{
+		if (Structure && Structure->IsOperational() && Structure->GetTeamId() == TeamId
+			&& Structure->GetInfrastructureType() == Ability->RequiredInfrastructure)
+		{
+			const double Distance = FVector::DistSquared(Structure->GetActorLocation(), GetActorLocation());
+			if (Distance < NearestDistance)
+			{
+				Nearest = Structure;
+				NearestDistance = Distance;
+			}
+		}
+	}
+	return Nearest;
 }
 
 void AFPSCommandEffect::DrawPlaceholderSphere(float Radius, const FColor& Color, float Seconds) const
@@ -102,12 +133,19 @@ void AFPSCommandEffect::DrawPlaceholderSphere(float Radius, const FColor& Color,
 // ---------------------------------------------------------------------------------------------
 // Fire missions
 
+AFPSFireMission::AFPSFireMission()
+{
+	ShellClass = AFPSMortarShell::StaticClass();
+}
+
 void AFPSFireMission::BeginPlay()
 {
 	Super::BeginPlay();
 
 	if (HasAuthority())
 	{
+		Source = FindSourceStructure();
+		bHasSource = Source.IsValid();
 		GetWorldTimerManager().SetTimer(ShellTimer, this, &AFPSFireMission::FireShell, ShellInterval, true, FMath::Max(0.01f, Delay));
 	}
 }
@@ -117,60 +155,85 @@ FVector2D AFPSFireMission::GetShellOffset(int32 ShellIndex) const
 	return FMath::RandPointInCircle(ScatterRadius);
 }
 
-void AFPSFireMission::FireShell()
+void AFPSFireMission::GetShellLaunch(const FVector& Target, FVector& OutOrigin, float& OutFlightSeconds) const
 {
-	const FVector2D Offset = GetShellOffset(ShellsFired);
-	FVector Impact = GetActorLocation() + FVector(Offset.X, Offset.Y, 0.);
-
-	// Drop the shell onto whatever is below it, so it lands on roofs and slopes.
-	FHitResult Hit;
-	const FVector Above = Impact + FVector(0., 0., 3000.);
-	const FVector Below = Impact - FVector(0., 0., 3000.);
-	if (GetWorld()->LineTraceSingleByChannel(Hit, Above, Below, ECC_Visibility))
+	if (const AFPSInfrastructure* Structure = Source.Get())
 	{
-		Impact = Hit.ImpactPoint;
+		// From just above the top of the structure, lobbed at a fixed angle.
+		FVector Centre, Extent;
+		Structure->GetActorBounds(/*bOnlyCollidingComponents*/ false, Centre, Extent);
+		OutOrigin = Centre + FVector(0., 0., Extent.Z + 50.);
+		OutFlightSeconds = static_cast<float>(FFPSBallistics::GetFlightSecondsAtElevation(OutOrigin, Target, 1., LaunchElevation, MinFlightSeconds));
 	}
-
-	// Lift the origin slightly so the surface it landed on does not shield everything around it.
-	UGameplayStatics::ApplyRadialDamage(this, ShellDamage, Impact + FVector(0., 0., 30.), ShellRadius, nullptr,
-		TArray<AActor*>(), this, GetLeader(), /*bDoFullDamage*/ false, ECC_Visibility);
-	MulticastShellLanded(Impact);
-
-	if (++ShellsFired >= NumShells)
+	else
 	{
-		GetWorldTimerManager().ClearTimer(ShellTimer);
-		SetLifeSpan(1.f);
+		OutOrigin = Target + FVector(0., 0., FallbackDropHeight);
+		OutFlightSeconds = static_cast<float>(FFPSBallistics::GetFallSeconds(FallbackDropHeight, 1.));
 	}
 }
 
-void AFPSFireMission::MulticastShellLanded_Implementation(FVector_NetQuantize Location)
+void AFPSFireMission::FireShell()
 {
-#if ENABLE_DRAW_DEBUG
-	if (GetNetMode() != NM_DedicatedServer)
+	// A structure that has been knocked out fires nothing more.
+	if (bHasSource && bNeedsStructureThroughout && (!Source.IsValid() || !Source->IsOperational()))
 	{
-		DrawDebugSphere(GetWorld(), Location, ShellRadius, 16, FColor::Red, false, 0.5f);
+		EndMission();
+		return;
 	}
-#endif
+
+	const FVector2D Offset = GetShellOffset(ShellsFired);
+	const FVector Target = GetActorLocation() + FVector(Offset.X, Offset.Y, 0.);
+
+	FVector Origin;
+	float FlightSeconds = 0.f;
+	GetShellLaunch(Target, Origin, FlightSeconds);
+
+	const AFPSShell* DefaultShell = (ShellClass ? ShellClass.Get() : AFPSShell::StaticClass())->GetDefaultObject<AFPSShell>();
+	const FVector Velocity = FFPSBallistics::GetLaunchVelocity(Origin, Target, DefaultShell->GetGravityScale(), FlightSeconds);
+
+	FFPSExplosionSpec Explosion;
+	Explosion.Damage = ShellDamage;
+	Explosion.Radius = ShellRadius;
+	AFPSShell::Launch(GetWorld(), ShellClass, Origin, Velocity, Explosion, GetLeader(), Source.Get());
+
+	if (++ShellsFired >= NumShells)
+	{
+		EndMission();
+	}
+}
+
+void AFPSFireMission::EndMission()
+{
+	// The shells in the air look after themselves.
+	GetWorldTimerManager().ClearTimer(ShellTimer);
+	SetLifeSpan(1.f);
 }
 
 AFPSArtilleryBarrage::AFPSArtilleryBarrage()
 {
-	Delay = 6.f;
+	ShellClass = AFPSArtilleryShell::StaticClass();
+	Delay = 2.f;
 	NumShells = 30;
 	ShellInterval = 0.4f;
 	ScatterRadius = 1800.f;
 	ShellDamage = 300.f;
 	ShellRadius = 600.f;
+	LaunchElevation = 45.f;
+	MinFlightSeconds = 4.f;
+	FallbackDropHeight = 10000.f;
 }
 
 AFPSAirStrike::AFPSAirStrike()
 {
-	Delay = 4.f;
+	ShellClass = AFPSBomb::StaticClass();
+	Delay = 0.5f;
 	NumShells = 12;
 	ShellInterval = 0.15f;
 	ScatterRadius = 150.f;
 	ShellDamage = 200.f;
 	ShellRadius = 450.f;
+	// The aircraft is already inbound; losing the airfield does not call it back.
+	bNeedsStructureThroughout = false;
 }
 
 FVector2D AFPSAirStrike::GetShellOffset(int32 ShellIndex) const
@@ -178,6 +241,14 @@ FVector2D AFPSAirStrike::GetShellOffset(int32 ShellIndex) const
 	const float Along = NumShells > 1 ? (static_cast<float>(ShellIndex) / (NumShells - 1) - 0.5f) * RunLength : 0.f;
 	const FVector Forward = GetActorForwardVector();
 	return FVector2D(Forward.X, Forward.Y).GetSafeNormal() * Along + FMath::RandPointInCircle(ScatterRadius);
+}
+
+void AFPSAirStrike::GetShellLaunch(const FVector& Target, FVector& OutOrigin, float& OutFlightSeconds) const
+{
+	// A bomb keeps the aircraft's speed as it falls, so it is let go that much short of where it is to land.
+	OutFlightSeconds = static_cast<float>(FFPSBallistics::GetFallSeconds(RunAltitude, 1.));
+	const FVector Forward = GetActorForwardVector().GetSafeNormal2D();
+	OutOrigin = Target - Forward * (RunSpeed * OutFlightSeconds) + FVector(0., 0., RunAltitude);
 }
 
 // ---------------------------------------------------------------------------------------------

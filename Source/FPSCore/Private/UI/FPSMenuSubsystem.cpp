@@ -1,4 +1,6 @@
 #include "UI/FPSMenuSubsystem.h"
+#include "UI/FPSFittingPreview.h"
+#include "Misc/App.h"
 #include "FPSMenuContext.h"
 #include "SFPSMenuRoot.h"
 #include "SFPSFactionSelectScreen.h"
@@ -7,7 +9,9 @@
 #include "SFPSSquadScreen.h"
 #include "SFPSMainMenuScreen.h"
 #include "SFPSFittingEditorScreen.h"
+#include "SFPSClanScreen.h"
 #include "FPSCore.h"
+#include "Backend/FPSBackendSubsystem.h"
 #include "Engine/PendingNetGame.h"
 #include "Fitting/FPSProfileSave.h"
 #include "Game/FPSTravel.h"
@@ -64,6 +68,35 @@ APlayerController* UFPSMenuSubsystem::GetPlayerController() const
 	return LocalPlayer ? LocalPlayer->PlayerController : nullptr;
 }
 
+UFPSBackendSubsystem* UFPSMenuSubsystem::GetBackend() const
+{
+	const ULocalPlayer* LocalPlayer = GetLocalPlayer();
+	const UGameInstance* GameInstance = LocalPlayer ? LocalPlayer->GetGameInstance() : nullptr;
+	return GameInstance ? GameInstance->GetSubsystem<UFPSBackendSubsystem>() : nullptr;
+}
+
+void UFPSMenuSubsystem::ConnectBackend(bool bNewAccount)
+{
+	UFPSBackendSubsystem* Backend = GetBackend();
+	if (!Backend || !Backend->IsEnabled())
+	{
+		return;
+	}
+	if (Backend->IsOnline() && !bNewAccount)
+	{
+		Backend->RefreshMe();
+		return;
+	}
+
+	const ULocalPlayer* LocalPlayer = GetLocalPlayer();
+	Backend->Connect(GetProfile()->Backend, LocalPlayer ? LocalPlayer->GetNickname() : FString(),
+		FFPSOnBackendAccountCreated::CreateWeakLambda(this, [this](const FFPSBackendCredentials& Credentials)
+		{
+			GetProfile()->Backend = Credentials;
+			SaveProfile();
+		}), bNewAccount);
+}
+
 UFPSProfileSave* UFPSMenuSubsystem::GetProfile()
 {
 	if (!Profile)
@@ -71,6 +104,24 @@ UFPSProfileSave* UFPSMenuSubsystem::GetProfile()
 		Profile = UFPSProfileSave::LoadOrCreate();
 	}
 	return Profile;
+}
+
+AFPSFittingPreview* UFPSMenuSubsystem::GetFittingPreview()
+{
+	const APlayerController* Controller = GetPlayerController();
+	UWorld* World = Controller ? Controller->GetWorld() : nullptr;
+	if (!World || !FApp::CanEverRender())
+	{
+		return nullptr;
+	}
+	if (!FittingPreview.IsValid() || FittingPreview->GetWorld() != World)
+	{
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		Params.ObjectFlags |= RF_Transient;
+		FittingPreview = World->SpawnActor<AFPSFittingPreview>(AFPSFittingPreview::StageLocation, FRotator::ZeroRotator, Params);
+	}
+	return FittingPreview.Get();
 }
 
 void UFPSMenuSubsystem::SaveProfile()
@@ -142,7 +193,7 @@ void UFPSMenuSubsystem::HostMatch(int32 TeamSize)
 		SetFrontEndMessage(FText::GetEmpty(), false);
 
 		// Absolute, so none of the front end's URL options (its game mode) carry into the match.
-		Controller->ClientTravel(FFPSTravel::BuildHostURL(FFPSTravel::GetDefaultMatchMap(), TeamSize), TRAVEL_Absolute);
+		Controller->ClientTravel(FFPSTravel::BuildHostURL(FFPSTravel::GetMatchMap(TeamSize), TeamSize), TRAVEL_Absolute);
 	}
 }
 
@@ -323,6 +374,8 @@ TSharedRef<SWidget> UFPSMenuSubsystem::MakeScreen(EFPSMenuScreen Screen)
 		return SNew(SFPSLoadoutScreen).Context(Context);
 	case EFPSMenuScreen::FittingEditor:
 		return SNew(SFPSFittingEditorScreen).Context(Context);
+	case EFPSMenuScreen::Clan:
+		return SNew(SFPSClanScreen).Context(Context);
 	default:
 		return SNullWidget::NullWidget;
 	}

@@ -1,5 +1,7 @@
 #include "Game/FPSGameMode.h"
 #include "FPSCore.h"
+#include "Backend/FPSBackendSubsystem.h"
+#include "Engine/GameInstance.h"
 #include "Game/FPSGameState.h"
 #include "Game/FPSPlayerState.h"
 #include "Game/FPSTeamState.h"
@@ -10,6 +12,7 @@
 #include "Command/FPSCommandEffect.h"
 #include "Game/FPSObjective.h"
 #include "Deployable/FPSDeployable.h"
+#include "Economy/FPSEconomy.h"
 #include "Player/FPSCharacter.h"
 #include "Player/FPSHUD.h"
 #include "Player/FPSPlayerController.h"
@@ -37,6 +40,13 @@ void AFPSGameMode::InitGame(const FString& MapName, const FString& Options, FStr
 	TeamSize = FMath::Clamp(UGameplayStatics::GetIntOption(Options, TEXT("TeamSize"), TeamSize), 1, 64);
 	MaxGearTier = FMath::Max(0, UGameplayStatics::GetIntOption(Options, TEXT("MaxTier"), MaxGearTier));
 	AttackingTeamId = UGameplayStatics::GetIntOption(Options, TEXT("Attackers"), AttackingTeamId);
+
+	MatchMode = FFPSMatchModes::ForTeamSize(TeamSize);
+	const FString ModeOption = UGameplayStatics::ParseOption(Options, TEXT("Mode"));
+	if (!ModeOption.IsEmpty() && !FFPSMatchModes::Parse(ModeOption, MatchMode))
+	{
+		UE_LOG(LogFPSCore, Warning, TEXT("Unknown match mode '%s'; playing %s."), *ModeOption, *FFPSMatchModes::GetDisplayName(MatchMode).ToString());
+	}
 	bAutoDeploy = UGameplayStatics::GetIntOption(Options, TEXT("AutoDeploy"), bAutoDeploy ? 1 : 0) != 0;
 	if (GameSession)
 	{
@@ -56,6 +66,7 @@ void AFPSGameMode::InitGameState()
 	}
 
 	FPSGameState->SetMatchRules(MaxGearTier, bAutoDeploy, MaxTeamImbalance);
+	FPSGameState->SetMatchMode(MatchMode, MatchMode == EFPSMatchMode::KingOfTheHill ? KingOfTheHillScoreLimit : DominationScoreLimit);
 
 	TArray<const UFPSFactionDef*> TeamFactions;
 	for (const UFPSFactionDef* Faction : Factions)
@@ -77,7 +88,7 @@ void AFPSGameMode::InitGameState()
 	for (int32 Index = 0; Index < NumTeams; ++Index)
 	{
 		AFPSTeamState* Team = GetWorld()->SpawnActor<AFPSTeamState>();
-		const EFPSTeamRole TeamRole = !bAttackDefend ? EFPSTeamRole::None
+		const EFPSTeamRole TeamRole = MatchMode != EFPSMatchMode::AttackDefend ? EFPSTeamRole::None
 			: Index == AttackingTeamId ? EFPSTeamRole::Attacker : EFPSTeamRole::Defender;
 		Team->InitTeam(static_cast<uint8>(Index), Structure, TeamRole, TeamFactions[Index % TeamFactions.Num()]);
 		Team->SetReserves(TeamSize * ReservesPerPlayer);
@@ -95,8 +106,123 @@ void AFPSGameMode::InitGameState()
 	}
 	FPSGameState->SetCommandAbilities(Abilities);
 
-	UE_LOG(LogFPSCore, Log, TEXT("Teams: %d x %d players (%d platoons x %d squads x %d)."),
+	UE_LOG(LogFPSCore, Log, TEXT("%s. Teams: %d x %d players (%d platoons x %d squads x %d)."),
+		*FFPSMatchModes::GetDisplayName(MatchMode).ToString(),
 		NumTeams, Structure.GetTeamCapacity(), Structure.PlatoonsPerCompany, Structure.SquadsPerPlatoon, Structure.SquadSize);
+}
+
+void AFPSGameMode::StartPlay()
+{
+	SetUpObjectives();
+	if (FFPSMatchModes::UsesScore(MatchMode))
+	{
+		GetWorldTimerManager().SetTimer(ScoreTimer, this, &AFPSGameMode::AwardScore, 1.f, true);
+	}
+
+	const UGameInstance* GameInstance = GetGameInstance();
+	const UFPSBackendSubsystem* Backend = GameInstance ? GameInstance->GetSubsystem<UFPSBackendSubsystem>() : nullptr;
+	if (Backend && Backend->IsEnabled())
+	{
+		if (Backend->CanActAsServer())
+		{
+			GetWorldTimerManager().SetTimer(WalletReportTimer, this, &AFPSGameMode::ReportWallets, WalletReportInterval, true);
+		}
+		else
+		{
+			UE_LOG(LogFPSCore, Warning, TEXT("This match has no server key for the back end, so players' marks and clans cannot be loaded; everyone plays on the starters."));
+		}
+	}
+
+	Super::StartPlay();
+}
+
+void AFPSGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	// The host leaving ends the match for everyone with no Logout for each.
+	ReportWallets();
+	Super::EndPlay(EndPlayReason);
+}
+
+void AFPSGameMode::ReportWallet(AFPSPlayerState* Player)
+{
+	const UGameInstance* GameInstance = GetGameInstance();
+	UFPSBackendSubsystem* Backend = GameInstance ? GameInstance->GetSubsystem<UFPSBackendSubsystem>() : nullptr;
+	if (Backend && Backend->CanActAsServer() && Player && Player->GetAccountId() != 0)
+	{
+		Backend->AdjustWallet(Player->GetAccountId(), Player->TakeUnreportedMarks(), TEXT("match"));
+	}
+}
+
+void AFPSGameMode::ReportWallets()
+{
+	if (const AGameStateBase* State = GameState)
+	{
+		for (APlayerState* PlayerState : State->PlayerArray)
+		{
+			ReportWallet(Cast<AFPSPlayerState>(PlayerState));
+		}
+	}
+}
+
+void AFPSGameMode::SetUpObjectives()
+{
+	// By name, so the choice of hill does not depend on the order the map loaded in.
+	TArray<AFPSObjective*> Objectives;
+	for (TActorIterator<AFPSObjective> It(GetWorld()); It; ++It)
+	{
+		Objectives.Add(*It);
+	}
+	Objectives.Sort([](const AFPSObjective& A, const AFPSObjective& B) { return A.GetObjectiveName() < B.GetObjectiveName(); });
+
+	int32 OnlyIndex = INDEX_NONE;
+	if (MatchMode == EFPSMatchMode::KingOfTheHill)
+	{
+		TArray<FVector> Locations;
+		for (const AFPSObjective* Objective : Objectives)
+		{
+			Locations.Add(Objective->GetActorLocation());
+		}
+		OnlyIndex = FFPSMatchModes::PickHill(Locations);
+	}
+
+	for (int32 Index = 0; Index < Objectives.Num(); ++Index)
+	{
+		Objectives[Index]->SetActive(FFPSMatchModes::UsesObjectives(MatchMode) && (OnlyIndex == INDEX_NONE || OnlyIndex == Index));
+	}
+
+	if (FFPSMatchModes::UsesObjectives(MatchMode) && Objectives.IsEmpty())
+	{
+		UE_LOG(LogFPSCore, Warning, TEXT("%s needs at least one AFPSObjective on the map; this match can only end on reserves."),
+			*FFPSMatchModes::GetDisplayName(MatchMode).ToString());
+	}
+}
+
+void AFPSGameMode::AwardScore()
+{
+	const AFPSGameState* FPSGameState = GetGameState<AFPSGameState>();
+	if (!FPSGameState || !IsMatchInProgress())
+	{
+		return;
+	}
+
+	for (TActorIterator<AFPSObjective> It(GetWorld()); It; ++It)
+	{
+		if (AFPSTeamState* Team = FPSGameState->GetTeam(It->GetScoringTeamId()))
+		{
+			Team->AddScore(1);
+		}
+	}
+
+	TArray<int32, TInlineAllocator<4>> Scores;
+	for (const AFPSTeamState* Team : FPSGameState->GetTeams())
+	{
+		Scores.Add(Team ? Team->GetScore() : 0);
+	}
+	const int32 Winner = FFPSMatchModes::FindScoreWinner(Scores, FPSGameState->GetScoreLimit());
+	if (FPSGameState->GetTeams().IsValidIndex(Winner) && FPSGameState->GetTeams()[Winner])
+	{
+		FinishMatch(FPSGameState->GetTeams()[Winner]->GetTeamId());
+	}
 }
 
 void AFPSGameMode::HandleStartingNewPlayer_Implementation(APlayerController* NewPlayer)
@@ -136,7 +262,7 @@ bool AFPSGameMode::RequestJoinTeam(APlayerController* Player, uint8 TeamId)
 		{
 			return false;
 		}
-		TeamId = FPSGameState->PickAutoTeam();
+		TeamId = FPSGameState->PickAutoTeam(PlayerState);
 	}
 
 	AFPSTeamState* NewTeam = FPSGameState->GetTeam(TeamId);
@@ -212,6 +338,7 @@ void AFPSGameMode::Logout(AController* Exiting)
 		}
 		Player->DestroyDeployables();
 	}
+	ReportWallet(Player);
 
 	Super::Logout(Exiting);
 }
@@ -224,15 +351,8 @@ bool AFPSGameMode::AssignToTeam(AFPSPlayerState* Player)
 		return false;
 	}
 
-	AFPSTeamState* Best = nullptr;
-	for (AFPSTeamState* Team : FPSGameState->GetTeams())
-	{
-		if (Team && !Team->GetRoster().IsFull() && (!Best || Team->GetNumPlayers() < Best->GetNumPlayers()))
-		{
-			Best = Team;
-		}
-	}
-	return Best && Best->AddPlayer(Player);
+	AFPSTeamState* Team = FPSGameState->GetTeam(FPSGameState->PickAutoTeam(Player));
+	return Team && Team->AddPlayer(Player);
 }
 
 AActor* AFPSGameMode::ChoosePlayerStart_Implementation(AController* Player)
@@ -258,14 +378,17 @@ AActor* AFPSGameMode::ChoosePlayerStart_Implementation(AController* Player)
 	return Super::ChoosePlayerStart_Implementation(Player);
 }
 
-EFPSFittingError AFPSGameMode::EquipLoadout(AFPSPlayerState* Player, const FFPSFitting& Fitting, int32 Copies)
+EFPSFittingError AFPSGameMode::EquipLoadout(AFPSPlayerState* Player, const FFPSFitting& Fitting)
 {
-	const EFPSFittingError Error = UFPSFittingLibrary::ValidateFitting(Fitting, MaxGearTier);
+	EFPSFittingError Error = UFPSFittingLibrary::ValidateFitting(Fitting, MaxGearTier);
 	if (Player && Error == EFPSFittingError::None)
 	{
+		if (!FFPSEconomy::CanAfford(Player->GetMarks(), UFPSFittingLibrary::GetFittingPrice(Fitting)))
+		{
+			return EFPSFittingError::CannotAfford;
+		}
 		FFPSLoadout Loadout;
 		Loadout.Fitting = Fitting;
-		Loadout.Copies = FMath::Max(0, Copies);
 		Player->SetLoadout(Loadout);
 	}
 	return Error;
@@ -285,6 +408,7 @@ void AFPSGameMode::NotifyKilled(AController* Killer, AController* Victim)
 	if (KillerState && KillerState != VictimState && KillerState->GetTeamId() != VictimState->GetTeamId())
 	{
 		KillerState->RecordKill();
+		KillerState->AddMarks(FFPSEconomy::KillReward);
 	}
 
 	const AFPSGameState* FPSGameState = GetGameState<AFPSGameState>();
@@ -329,12 +453,12 @@ void AFPSGameMode::NotifyKilled(AController* Killer, AController* Victim)
 
 void AFPSGameMode::NotifyObjectiveCaptured(AFPSObjective* Objective)
 {
-	if (!bAttackDefend || !IsMatchInProgress())
+	UE_LOG(LogFPSCore, Log, TEXT("Objective %s captured."), Objective ? *Objective->GetObjectiveName() : TEXT("?"));
+	if (MatchMode != EFPSMatchMode::AttackDefend || !IsMatchInProgress())
 	{
 		return;
 	}
 
-	UE_LOG(LogFPSCore, Log, TEXT("Objective %s captured."), Objective ? *Objective->GetObjectiveName() : TEXT("?"));
 	for (TActorIterator<AFPSObjective> It(GetWorld()); It; ++It)
 	{
 		if (!It->IsCaptured())
@@ -354,6 +478,19 @@ void AFPSGameMode::FinishMatch(uint8 WinningTeamId)
 	if (AFPSGameState* FPSGameState = GetGameState<AFPSGameState>())
 	{
 		FPSGameState->SetWinningTeamId(WinningTeamId);
+
+		// Everyone who saw it through is paid, and whoever is still standing keeps their fitting's worth.
+		for (APlayerState* PlayerState : FPSGameState->PlayerArray)
+		{
+			AFPSPlayerState* Player = Cast<AFPSPlayerState>(PlayerState);
+			if (Player && Player->GetTeamId() != AFPSPlayerState::NoTeam)
+			{
+				Player->AddMarks(FFPSEconomy::GetMatchPayout(Player->GetTeamId() == WinningTeamId));
+				Player->RefundDeployedFitting();
+				Player->ForceNetUpdate();
+			}
+		}
+		ReportWallets();
 	}
 	UE_LOG(LogFPSCore, Log, TEXT("Match over. Winner: team %d."), WinningTeamId);
 	EndMatch();
@@ -436,4 +573,15 @@ void AFPSGameMode::RestartPlayer(AController* NewPlayer)
 		return;
 	}
 	Super::RestartPlayer(NewPlayer);
+}
+
+void AFPSGameMode::FinishRestartPlayer(AController* NewPlayer, const FRotator& StartRotation)
+{
+	// The pawn exists, so the deploy is going ahead. Charged before the pawn is possessed,
+	// which is when it puts on whatever fitting the player can pay for.
+	if (AFPSPlayerState* Player = NewPlayer ? NewPlayer->GetPlayerState<AFPSPlayerState>() : nullptr)
+	{
+		Player->PayForDeploy();
+	}
+	Super::FinishRestartPlayer(NewPlayer, StartRotation);
 }

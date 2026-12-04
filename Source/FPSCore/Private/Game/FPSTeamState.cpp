@@ -22,6 +22,7 @@ void AFPSTeamState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLif
 	DOREPLIFETIME(AFPSTeamState, TeamId);
 	DOREPLIFETIME(AFPSTeamState, Roster);
 	DOREPLIFETIME(AFPSTeamState, Reserves);
+	DOREPLIFETIME(AFPSTeamState, Score);
 	DOREPLIFETIME(AFPSTeamState, TeamRole);
 	DOREPLIFETIME(AFPSTeamState, Faction);
 	DOREPLIFETIME(AFPSTeamState, Cooldowns);
@@ -62,10 +63,37 @@ int32 AFPSTeamState::ConsumeReserve()
 	return Reserves;
 }
 
+void AFPSTeamState::AddScore(int32 Points)
+{
+	if (HasAuthority())
+	{
+		Score = FMath::Max(0, Score + Points);
+	}
+}
+
 bool AFPSTeamState::AddPlayer(AFPSPlayerState* Player)
 {
+	if (!HasAuthority() || !Player)
+	{
+		return false;
+	}
+
+	// Clan mates already on the team: the player goes in a squad with them if one has room.
+	TArray<int32> ClanMateIds;
+	if (const AGameStateBase* GameState = GetWorld()->GetGameState())
+	{
+		for (const APlayerState* Other : GameState->PlayerArray)
+		{
+			const AFPSPlayerState* FPSOther = Cast<AFPSPlayerState>(Other);
+			if (FPSOther && FPSOther->GetTeamId() == TeamId && Player->IsClanMateOf(FPSOther))
+			{
+				ClanMateIds.Add(FPSOther->GetPlayerId());
+			}
+		}
+	}
+
 	int32 SquadIndex = INDEX_NONE;
-	if (!HasAuthority() || !Player || !Roster.AddPlayer(Player->GetPlayerId(), SquadIndex))
+	if (!Roster.AddPlayer(Player->GetPlayerId(), SquadIndex, ClanMateIds))
 	{
 		return false;
 	}
@@ -145,7 +173,8 @@ EFPSCommandAbilityStatus AFPSTeamState::GetCommandAbilityStatus(const APlayerSta
 	{
 		return EFPSCommandAbilityStatus::NoAuthority;
 	}
-	if (Ability->RequiredRole != EFPSTeamRole::None && Ability->RequiredRole != TeamRole)
+	// Sides only exist in attack/defend; in a symmetric match both teams have the whole roster.
+	if (TeamRole != EFPSTeamRole::None && Ability->RequiredRole != EFPSTeamRole::None && Ability->RequiredRole != TeamRole)
 	{
 		return EFPSCommandAbilityStatus::WrongRole;
 	}
@@ -203,7 +232,7 @@ bool AFPSTeamState::UseCommandAbility(AController* Leader, const UFPSCommandAbil
 		{
 			return false;
 		}
-		Effect->InitEffect(Leader, TeamId);
+		Effect->InitEffect(Leader, TeamId, Ability);
 		Effect->FinishSpawning(Transform);
 	}
 

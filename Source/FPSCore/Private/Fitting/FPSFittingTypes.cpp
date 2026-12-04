@@ -2,15 +2,6 @@
 #include "Fitting/FPSWeaponDef.h"
 #include "Fitting/FPSStarterFitting.h"
 
-int32 FFPSLoadout::ConsumeCopy()
-{
-	if (!HasUnlimitedCopies())
-	{
-		Copies = FMath::Max(0, Copies - 1);
-	}
-	return Copies;
-}
-
 FFPSFittingStats UFPSFittingLibrary::GetFittingStats(const FFPSFitting& Fitting)
 {
 	FFPSFittingStats Stats;
@@ -67,12 +58,14 @@ TArray<FFPSNamedFitting> UFPSFittingLibrary::GetStarterFittings()
 	UFPSModuleDef* Rifle = GetMutableDefault<UFPSStarterRifleDef>();
 	const UFPSStarterEquipment* Equipment = GetDefault<UFPSStarterEquipment>();
 
-	auto Make = [Frame, Rifle](const FText& Name, UFPSEquipmentDef* First, UFPSEquipmentDef* Second)
+	UFPSModuleDef* Grenade = Equipment->FragGrenade;
+
+	auto Make = [Frame, Rifle, Grenade](const FText& Name, UFPSEquipmentDef* First, UFPSEquipmentDef* Second)
 	{
 		FFPSNamedFitting Named;
 		Named.Name = Name;
 		Named.Fitting.Frame = Frame;
-		Named.Fitting.Modules = { Rifle, First, Second };
+		Named.Fitting.Modules = { Rifle, Grenade, First, Second };
 		return Named;
 	};
 

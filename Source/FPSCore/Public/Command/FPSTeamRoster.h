@@ -47,8 +47,12 @@ struct FPSCORE_API FFPSTeamRoster
 	bool IsFull() const { return GetNumPlayers() >= Structure.GetTeamCapacity(); }
 	int32 FindSquadOf(int32 PlayerId) const;
 
-	/** Puts the player in the first squad with room. The first member of a squad leads it. */
-	bool AddPlayer(int32 PlayerId, int32& OutSquadIndex);
+	/**
+	 * Puts the player in the squad with room that holds the most of their companions (clan
+	 * mates already on the team), otherwise in the first squad with room. The first member of
+	 * a squad leads it.
+	 */
+	bool AddPlayer(int32 PlayerId, int32& OutSquadIndex, TConstArrayView<int32> Companions = TConstArrayView<int32>());
 
 	/** Removes the player and vacates their posts. A leaderless squad promotes its next member. */
 	bool RemovePlayer(int32 PlayerId);

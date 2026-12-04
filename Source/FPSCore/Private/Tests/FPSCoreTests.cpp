@@ -9,6 +9,14 @@
 #include "Deployable/FPSDeployable.h"
 #include "Combat/FPSVitals.h"
 #include "Player/FPSStamina.h"
+#include "Fitting/FPSCatalog.h"
+#include "Engine/SkeletalMesh.h"
+#include "Animation/AnimationAsset.h"
+#include "Animation/AnimSequence.h"
+#include "Animation/Skeleton.h"
+#include "Game/FPSFactionDef.h"
+#include "Player/FPSBodyAnimInstance.h"
+#include "Player/FPSCharacterLook.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -27,12 +35,14 @@ bool FFPSCommandStructureTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("32: platoons"), S32.PlatoonsPerCompany, 2);
 	TestEqual(TEXT("32: squads per platoon"), S32.SquadsPerPlatoon, 2);
 	TestEqual(TEXT("32: capacity"), S32.GetTeamCapacity(), 32);
-	TestEqual(TEXT("32: highest tier"), S32.GetHighestTier(), EFPSCommandTier::Company);
+	TestFalse(TEXT("32: no company leader"), S32.bHasCompanyLeader);
+	TestEqual(TEXT("32: highest tier"), S32.GetHighestTier(), EFPSCommandTier::Platoon);
 
 	const FFPSCommandStructure S64 = FFPSCommandStructure::ForTeamSize(64);
 	TestEqual(TEXT("64: platoons"), S64.PlatoonsPerCompany, 2);
 	TestEqual(TEXT("64: squads per platoon"), S64.SquadsPerPlatoon, 4);
 	TestEqual(TEXT("64: capacity"), S64.GetTeamCapacity(), 64);
+	TestTrue(TEXT("64: company leader"), S64.bHasCompanyLeader);
 	TestEqual(TEXT("64: highest tier"), S64.GetHighestTier(), EFPSCommandTier::Company);
 	return true;
 }
@@ -42,9 +52,11 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FFPSTeamRosterTest, "FPS.Command.Roster",
 
 bool FFPSTeamRosterTest::RunTest(const FString& Parameters)
 {
-	// 32 players: 2 platoons x 2 squads x 8. Player ids 100..131.
+	// 2 platoons x 2 squads x 8 under a company leader. Player ids 100..131.
+	FFPSCommandStructure WithCompany = FFPSCommandStructure::ForTeamSize(32);
+	WithCompany.bHasCompanyLeader = true;
 	FFPSTeamRoster Roster;
-	Roster.Init(FFPSCommandStructure::ForTeamSize(32));
+	Roster.Init(WithCompany);
 
 	int32 Squad = INDEX_NONE;
 	for (int32 Id = 100; Id < 132; ++Id)
@@ -82,7 +94,7 @@ bool FFPSTeamRosterTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("remove company leader"), Roster.RemovePlayer(101));
 	TestEqual(TEXT("company post vacated"), Roster.CompanyLeaderId, static_cast<int32>(INDEX_NONE));
 
-	// 16 players: no company post, so the platoon leader wields company abilities.
+	// 16 players: no commander, so nobody has the company abilities.
 	FFPSTeamRoster Small;
 	Small.Init(FFPSCommandStructure::ForTeamSize(16));
 	for (int32 Id = 0; Id < 16; ++Id)
@@ -90,12 +102,27 @@ bool FFPSTeamRosterTest::RunTest(const FString& Parameters)
 		Small.AddPlayer(Id, Squad);
 	}
 	TestTrue(TEXT("16: platoon leader appointed"), Small.SetPlatoonLeader(0, 3));
-	TestTrue(TEXT("16: platoon leader inherits company"), Small.HasAuthorityAt(3, EFPSCommandTier::Company));
-	TestFalse(TEXT("16: squad leader does not inherit company"), Small.HasAuthorityAt(8, EFPSCommandTier::Company));
+	TestTrue(TEXT("16: platoon authority"), Small.HasAuthorityAt(3, EFPSCommandTier::Platoon));
+	TestFalse(TEXT("16: platoon leader has no company authority"), Small.HasAuthorityAt(3, EFPSCommandTier::Company));
+	TestFalse(TEXT("16: squad leader has no company authority"), Small.HasAuthorityAt(8, EFPSCommandTier::Company));
+
+	// 32 players: two platoons and no commander.
+	FFPSTeamRoster Medium;
+	Medium.Init(FFPSCommandStructure::ForTeamSize(32));
+	for (int32 Id = 0; Id < 32; ++Id)
+	{
+		Medium.AddPlayer(Id, Squad);
+	}
+	TestTrue(TEXT("32: posts fill"), Medium.FillVacantPosts());
+	TestEqual(TEXT("32: nobody is made commander"), Medium.CompanyLeaderId, static_cast<int32>(INDEX_NONE));
+	TestFalse(TEXT("32: a commander cannot be appointed"), Medium.SetCompanyLeader(0));
+	TestTrue(TEXT("32: platoon leaders keep platoon authority"), Medium.HasAuthorityAt(16, EFPSCommandTier::Platoon));
+	TestFalse(TEXT("32: first platoon leader has no company authority"), Medium.HasAuthorityAt(0, EFPSCommandTier::Company));
+	TestFalse(TEXT("32: second platoon leader has no company authority"), Medium.HasAuthorityAt(16, EFPSCommandTier::Company));
 
 	// Vacant posts fill themselves from the leaders below; explicit appointments stay.
 	FFPSTeamRoster Auto;
-	Auto.Init(FFPSCommandStructure::ForTeamSize(32));
+	Auto.Init(WithCompany);
 	TestFalse(TEXT("nothing to fill on an empty team"), Auto.FillVacantPosts());
 	Auto.AddPlayer(1, Squad);
 	TestTrue(TEXT("first player fills the posts"), Auto.FillVacantPosts());
@@ -115,8 +142,14 @@ bool FFPSTeamRosterTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("company post refills when its holder leaves"), Auto.FillVacantPosts());
 	TestEqual(TEXT("company passes to the first platoon leader"), Auto.CompanyLeaderId, 5);
 
-	Small.Structure.bTopLeaderInheritsHigherTiers = false;
-	TestFalse(TEXT("16: inheritance can be switched off"), Small.HasAuthorityAt(3, EFPSCommandTier::Company));
+	// A single squad has no platoon leader, so its squad leader wields the platoon tier, and only that.
+	FFPSTeamRoster Tiny;
+	Tiny.Init(FFPSCommandStructure::ForTeamSize(8));
+	Tiny.AddPlayer(1, Squad);
+	TestTrue(TEXT("8: squad leader inherits platoon"), Tiny.HasAuthorityAt(1, EFPSCommandTier::Platoon));
+	TestFalse(TEXT("8: but never company"), Tiny.HasAuthorityAt(1, EFPSCommandTier::Company));
+	Tiny.Structure.bTopLeaderInheritsHigherTiers = false;
+	TestFalse(TEXT("8: inheritance can be switched off"), Tiny.HasAuthorityAt(1, EFPSCommandTier::Platoon));
 	return true;
 }
 
@@ -254,23 +287,15 @@ bool FFPSLoadoutTest::RunTest(const FString& Parameters)
 	Plate->ArmorBonus = 60.f;
 
 	FFPSLoadout Loadout;
-	TestFalse(TEXT("empty loadout has no copies"), Loadout.HasCopies());
+	TestFalse(TEXT("empty loadout is not set"), Loadout.IsSet());
 	Loadout.Fitting.Frame = Frame;
 	Loadout.Fitting.Modules = { Extender, Plate };
-	Loadout.Copies = 2;
+	TestTrue(TEXT("loadout with a frame is set"), Loadout.IsSet());
 
 	const FFPSFittingStats Stats = UFPSFittingLibrary::GetFittingStats(Loadout.Fitting);
 	TestEqual(TEXT("shield = base + bonus"), Stats.MaxShield, 120.f);
 	TestEqual(TEXT("armour = base + bonus"), Stats.MaxArmor, 180.f);
 	TestNull(TEXT("no primary weapon fitted"), UFPSFittingLibrary::GetPrimaryWeapon(Loadout.Fitting));
-
-	// Each death consumes a copy; at zero the fitting is gone.
-	TestTrue(TEXT("has copies"), Loadout.HasCopies());
-	TestEqual(TEXT("first death"), Loadout.ConsumeCopy(), 1);
-	TestTrue(TEXT("one copy left"), Loadout.HasCopies());
-	TestEqual(TEXT("second death"), Loadout.ConsumeCopy(), 0);
-	TestFalse(TEXT("out of copies"), Loadout.HasCopies());
-	TestEqual(TEXT("never goes negative"), Loadout.ConsumeCopy(), 0);
 	return true;
 }
 
@@ -357,6 +382,242 @@ bool FFPSStaminaTest::RunTest(const FString& Parameters)
 
 	Stamina.Recover(60.f, Tuning);
 	TestEqual(TEXT("does not go above full"), Stamina.Fraction, 1.f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FFPSAimSpreadTest, "FPS.Combat.AimSpread",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FFPSAimSpreadTest::RunTest(const FString& Parameters)
+{
+	UFPSWeaponDef* Weapon = NewObject<UFPSWeaponDef>();
+	Weapon->SpreadDegrees = 2.f;
+	Weapon->AimSpreadMultiplier = 0.25f;
+	TestEqual(TEXT("Hip fire uses the full cone"), Weapon->GetSpreadDegrees(false), 2.f);
+	TestEqual(TEXT("Aimed fire narrows the cone"), Weapon->GetSpreadDegrees(true), 0.5f);
+	TestTrue(TEXT("By default aiming is tighter than the hip"), GetDefault<UFPSWeaponDef>()->GetSpreadDegrees(true) < GetDefault<UFPSWeaponDef>()->GetSpreadDegrees(false));
+	TestTrue(TEXT("By default aiming zooms in"), GetDefault<UFPSWeaponDef>()->AimFieldOfView < 90.f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FFPSRecoilTest, "FPS.Combat.Recoil",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FFPSRecoilTest::RunTest(const FString& Parameters)
+{
+	FFPSRecoilProfile Profile;
+	Profile.ClimbDegrees = 1.f;
+	Profile.MaxClimbDegrees = 3.5f;
+	Profile.DriftDegrees = 0.f;
+	Profile.SwayDegrees = 0.5f;
+	Profile.SwayShots = 4;
+	Profile.ScatterDegrees = 0.2f;
+	Profile.AimMultiplier = 0.5f;
+	Profile.RecoveryDelay = 0.2f;
+	Profile.RecoveryRate = 10.f;
+	// Kicks land at once here, so the sums below are exact; the rise has its own checks further down.
+	Profile.KickSeconds = 0.f;
+
+	const FVector2D NoLuck = FVector2D::ZeroVector;
+
+	// The kick of a shot.
+	TestTrue(TEXT("the first shot kicks up and to the right"), Profile.GetKick(0, false, NoLuck).Equals(FVector2D(0.5, 1.), 1e-4));
+	TestTrue(TEXT("a quarter through the weave the kick is straight up"), Profile.GetKick(1, false, NoLuck).Equals(FVector2D(0., 1.), 1e-4));
+	TestTrue(TEXT("half way through it kicks to the left"), Profile.GetKick(2, false, NoLuck).Equals(FVector2D(-0.5, 1.), 1e-4));
+	TestTrue(TEXT("the weave repeats"), Profile.GetKick(4, false, NoLuck).Equals(Profile.GetKick(0, false, NoLuck), 1e-4));
+	TestTrue(TEXT("aiming scales the whole kick"), Profile.GetKick(0, true, NoLuck).Equals(FVector2D(0.25, 0.5), 1e-4));
+	TestTrue(TEXT("luck moves the kick by the scatter"), Profile.GetKick(1, false, FVector2D(1., -1.)).Equals(FVector2D(0.2, 0.9), 1e-4));
+
+	// A burst, a shot every 0.1 s.
+	FFPSRecoilState State;
+	TestTrue(TEXT("no recoil before the first shot"), State.GetOffset(Profile, 0.).IsZero());
+	State.AddShot(Profile, 0., false, NoLuck);
+	TestTrue(TEXT("the offset holds through the delay"), State.GetOffset(Profile, 0.15).Equals(FVector2D(0.5, 1.), 1e-4));
+	State.AddShot(Profile, 0.1, false, NoLuck);
+	State.AddShot(Profile, 0.2, false, NoLuck);
+	TestTrue(TEXT("kicks add up through a burst"), State.GetOffset(Profile, 0.2).Equals(FVector2D(0., 3.), 1e-4));
+	State.AddShot(Profile, 0.3, false, NoLuck);
+	State.AddShot(Profile, 0.4, false, NoLuck);
+	TestEqual(TEXT("the climb stops at its limit"), State.GetOffset(Profile, 0.4).Y, 3.5);
+	TestEqual(TEXT("the burst is five shots long"), State.ShotsInBurst, 5);
+
+	// Settling back.
+	const FVector2D Peak = State.GetOffset(Profile, 0.4);
+	const FVector2D Settling = State.GetOffset(Profile, 0.4 + 0.2 + 0.1);
+	TestTrue(TEXT("after the delay the view settles back"), Settling.Equals(Peak * FMath::Exp(-1.), 1e-4));
+	TestTrue(TEXT("and arrives"), State.GetOffset(Profile, 5.).IsZero());
+
+	// A shot once the view has begun to settle starts the weave again, on top of what is left.
+	const FVector2D Left = State.GetOffset(Profile, 0.7);
+	const FVector2D Kick = State.AddShot(Profile, 0.7, false, NoLuck);
+	TestEqual(TEXT("a pause restarts the burst"), State.ShotsInBurst, 1);
+	TestTrue(TEXT("the restarted burst kicks like a first shot"), Kick.Equals(Profile.GetKick(0, false, NoLuck), 1e-4));
+	TestTrue(TEXT("the kick lands on top of what had not settled"), State.GetOffset(Profile, 0.7).Equals(Left + Kick, 1e-4));
+
+	// The owning client, fed the server's kicks, ends up where the server is.
+	FFPSRecoilState Server;
+	FFPSRecoilState Client;
+	for (int32 Shot = 0; Shot < 8; ++Shot)
+	{
+		const double Now = Shot * 0.1;
+		Client.AddKick(Profile, Now, Server.AddShot(Profile, Now, Shot % 2 == 0, FVector2D(0.3, -0.6)));
+	}
+	TestTrue(TEXT("a client fed the server's kicks matches it"), Client.GetOffset(Profile, 1.).Equals(Server.GetOffset(Profile, 1.), 1e-6));
+
+	// A kick arrives over KickSeconds instead of jumping: the view never moves in a step.
+	{
+		FFPSRecoilProfile Eased = Profile;
+		Eased.KickSeconds = 0.05f;
+		FFPSRecoilState Rising;
+		Rising.AddShot(Eased, 0., false, NoLuck);
+		TestTrue(TEXT("at the instant of the shot the view has not moved"), Rising.GetOffset(Eased, 0.).IsNearlyZero(1e-6));
+		const double Half = Rising.GetOffset(Eased, 0.025).Y;
+		TestTrue(TEXT("most of the kick comes early"), Half > 0.7 && Half < 1.);
+		TestTrue(TEXT("the kick has all arrived by KickSeconds"), Rising.GetOffset(Eased, 0.05).Equals(FVector2D(0.5, 1.), 1e-4));
+
+		// A second shot while the first is still arriving carries on from where the view is.
+		const FVector2D Before = Rising.GetOffset(Eased, 0.06);
+		Rising.AddShot(Eased, 0.06, false, NoLuck);
+		TestTrue(TEXT("a shot does not move the view in that instant"), Rising.GetOffset(Eased, 0.06).Equals(Before, 1e-6));
+		TestTrue(TEXT("both kicks arrive in full"), Rising.GetOffset(Eased, 0.12).Equals(FVector2D(0.5, 2.), 1e-4));
+
+		FFPSRecoilState Early;
+		Early.AddShot(Eased, 0., false, NoLuck);
+		Early.AddShot(Eased, 0.02, false, NoLuck);
+		TestTrue(TEXT("a kick interrupted part-way is not lost"), Early.GetOffset(Eased, 0.1).Equals(FVector2D(0.5, 2.), 1e-4));
+	}
+
+	// Every gun in the catalogue kicks, and no two kick alike.
+	TArray<const UFPSWeaponDef*> Guns;
+	for (UFPSModuleDef* Module : UFPSCatalog::Get().GetModules(EFPSSlotType::Primary))
+	{
+		if (const UFPSWeaponDef* Gun = Cast<UFPSWeaponDef>(Module))
+		{
+			TestTrue(*FString::Printf(TEXT("%s: kicks"), *Gun->DisplayName.ToString()), Gun->Recoil.ClimbDegrees > 0.f);
+			for (const UFPSWeaponDef* Other : Guns)
+			{
+				TestFalse(*FString::Printf(TEXT("%s and %s: different recoil"), *Gun->DisplayName.ToString(), *Other->DisplayName.ToString()),
+					FFPSRecoilProfile::StaticStruct()->CompareScriptStruct(&Gun->Recoil, &Other->Recoil, PPF_None));
+			}
+			Guns.Add(Gun);
+		}
+	}
+	TestTrue(TEXT("the catalogue has more than one gun"), Guns.Num() > 1);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FFPSWeaponMeshTest, "FPS.Fitting.WeaponMeshes",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FFPSWeaponMeshTest::RunTest(const FString& Parameters)
+{
+	// A weapon may have no model, but one it names must exist and have somewhere for tracers to start.
+	int32 WithMesh = 0;
+	for (UFPSModuleDef* Module : UFPSCatalog::Get().GetModules(EFPSSlotType::Primary))
+	{
+		const UFPSWeaponDef* Weapon = Cast<UFPSWeaponDef>(Module);
+		if (!Weapon || Weapon->Mesh.IsNull())
+		{
+			continue;
+		}
+		++WithMesh;
+		const FString Name = Weapon->DisplayName.ToString();
+		const USkeletalMesh* Mesh = Weapon->Mesh.LoadSynchronous();
+		if (TestNotNull(*FString::Printf(TEXT("%s: mesh loads"), *Name), Mesh))
+		{
+			const bool bHasMuzzle = Mesh->GetRefSkeleton().FindBoneIndex(UFPSWeaponDef::MuzzleSocketName) != INDEX_NONE
+				|| Mesh->FindSocket(UFPSWeaponDef::MuzzleSocketName) != nullptr;
+			TestTrue(*FString::Printf(TEXT("%s: has a muzzle"), *Name), bHasMuzzle);
+		}
+
+		// A hold pose is optional too, but one it names must exist and be for the skeleton every soldier has.
+		if (!Weapon->ArmsHoldPose.IsNull())
+		{
+			const UAnimationAsset* Pose = Weapon->ArmsHoldPose.LoadSynchronous();
+			if (TestNotNull(*FString::Printf(TEXT("%s: hold pose loads"), *Name), Pose))
+			{
+				TestTrue(*FString::Printf(TEXT("%s: hold pose is for the character skeleton"), *Name),
+					Pose->GetSkeleton() == LoadObject<USkeleton>(nullptr, FFPSCharacterLook::SkeletonPath));
+			}
+		}
+	}
+	TestTrue(TEXT("the starter rifle has a model"), WithMesh > 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FFPSCharacterLookTest, "FPS.Character.Look",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FFPSCharacterLookTest::RunTest(const FString& Parameters)
+{
+	const USkeleton* Skeleton = LoadObject<USkeleton>(nullptr, FFPSCharacterLook::SkeletonPath);
+	if (!TestNotNull(TEXT("the character skeleton loads"), Skeleton))
+	{
+		return true;
+	}
+
+	// A mesh shares the skeleton's animations only if every bone it has is turned as the skeleton's
+	// is. It may have moved: the gloves are bigger than the mannequin's hands.
+	auto CheckMesh = [this, Skeleton](const FString& What, const USkeletalMesh* Mesh)
+	{
+		if (!TestNotNull(*FString::Printf(TEXT("%s loads"), *What), Mesh))
+		{
+			return;
+		}
+		TestTrue(*FString::Printf(TEXT("%s is on the character skeleton"), *What), Mesh->GetSkeleton() == Skeleton);
+		const FReferenceSkeleton& Bones = Mesh->GetRefSkeleton();
+		const FReferenceSkeleton& Reference = Skeleton->GetReferenceSkeleton();
+		int32 Turned = 0;
+		for (int32 Bone = 0; Bone < Bones.GetNum(); ++Bone)
+		{
+			const int32 Match = Reference.FindBoneIndex(Bones.GetBoneName(Bone));
+			if (Match == INDEX_NONE || !Bones.GetRefBonePose()[Bone].GetRotation().Equals(Reference.GetRefBonePose()[Match].GetRotation(), 1e-3))
+			{
+				++Turned;
+			}
+		}
+		TestEqual(*FString::Printf(TEXT("%s: bones not turned as the skeleton's are"), *What), Turned, 0);
+	};
+
+	const UFPSWeaponDef* Rifle = Cast<UFPSWeaponDef>(UFPSFittingLibrary::GetPrimaryWeapon(UFPSFittingLibrary::GetStarterFitting()));
+	TestTrue(TEXT("there are factions"), UFPSBuiltInFactions::Get().Num() > 0);
+	for (const UFPSFactionDef* Faction : UFPSBuiltInFactions::Get())
+	{
+		const FString Name = Faction->FactionId.ToString();
+		const USkeletalMesh* Body = Faction->BodyMesh.LoadSynchronous();
+		CheckMesh(Name + TEXT(" body"), Body);
+		CheckMesh(Name + TEXT(" arms"), Faction->ArmsMesh.LoadSynchronous());
+
+		// Whatever frame a soldier wears, there is armour to show them in.
+		for (const UFPSFrameDef* Frame : UFPSCatalog::Get().GetFrames())
+		{
+			const TSoftObjectPtr<USkeletalMesh>* Armour = Faction->ArmourMeshes.Find(Frame->ArmourWeight);
+			if (TestNotNull(*FString::Printf(TEXT("%s has armour for the %s"), *Name, *Frame->DisplayName.ToString()), Armour))
+			{
+				CheckMesh(FString::Printf(TEXT("%s armour for the %s"), *Name, *Frame->DisplayName.ToString()), Armour->LoadSynchronous());
+			}
+		}
+
+		// The rifle goes in the body's right hand, not somewhere across the room.
+		FTransform Grip;
+		if (Body && TestTrue(*FString::Printf(TEXT("%s: the starter rifle has a grip"), *Name), FFPSCharacterLook::GetGrip(Rifle, Body, Grip)))
+		{
+			TestTrue(*FString::Printf(TEXT("%s: the grip is at the hand"), *Name), Grip.GetLocation().Size() < 25.);
+		}
+	}
+	TestTrue(TEXT("the catalogue's frames differ in armour"), UFPSCatalog::Get().FindFrame(TEXT("Frame.Pathfinder"))->ArmourWeight
+		!= UFPSCatalog::Get().FindFrame(TEXT("Frame.Bulwark"))->ArmourWeight);
+
+	// The body's animations, which are found by path.
+	const FFPSBodyAnimSet& Anims = UFPSBodyAnimInstance::GetAnims();
+	TestNotNull(TEXT("idle animation"), Anims.Idle.Get());
+	TestNotNull(TEXT("fall animation"), Anims.Fall.Get());
+	TestTrue(TEXT("death animations"), Anims.Deaths.Num() > 0);
+	for (int32 Direction = 0; Direction < FFPSBodyAnimSet::NumDirections; ++Direction)
+	{
+		TestNotNull(*FString::Printf(TEXT("walk animation %d"), Direction), Anims.Walk[Direction].Get());
+		TestNotNull(*FString::Printf(TEXT("jog animation %d"), Direction), Anims.Jog[Direction].Get());
+	}
 	return true;
 }
 

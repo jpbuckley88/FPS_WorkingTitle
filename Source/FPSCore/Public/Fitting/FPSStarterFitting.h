@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Fitting/FPSEquipmentDef.h"
+#include "Fitting/FPSGrenadeDef.h"
 #include "Fitting/FPSWeaponDef.h"
 #include "FPSStarterFitting.generated.h"
 
@@ -52,4 +53,8 @@ public:
 
 	UPROPERTY()
 	TObjectPtr<UFPSEquipmentDef> Scanner;
+
+	/** The grenade every starter fitting carries. */
+	UPROPERTY()
+	TObjectPtr<UFPSGrenadeDef> FragGrenade;
 };

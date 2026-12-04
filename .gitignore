@@ -23,3 +23,17 @@ Plugins/*/Intermediate/
 # Blender backups
 *.blend1
 *.blend2
+
+# Python bytecode
+__pycache__/
+
+# Back end (.NET)
+!Backend/*.slnx
+Backend/**/bin/
+Backend/**/obj/
+Backend/**/*.db
+Backend/**/*.db-shm
+Backend/**/*.db-wal
+
+# Epic's mannequin content; Art/Characters/copy_mannequin.ps1 copies it from the engine
+Content/Characters/Mannequins/

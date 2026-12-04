@@ -61,7 +61,7 @@ void SFPSFactionSelectScreen::Construct(const FArguments& InArgs)
 							TAttribute<bool>::CreateLambda([Ctx]()
 							{
 								const AFPSGameState* GameState = Ctx.GetGameState();
-								return GameState && GameState->PickAutoTeam() != AFPSPlayerState::NoTeam;
+								return GameState && GameState->PickAutoTeam(Ctx.GetPlayerState()) != AFPSPlayerState::NoTeam;
 							}))
 					]
 				]
@@ -186,6 +186,18 @@ TSharedRef<SWidget> SFPSFactionSelectScreen::MakeCard(AFPSTeamState* Team)
 								FText::AsNumber(Current->GetRoster().Structure.GetTeamCapacity()))
 							: FText::GetEmpty();
 					}))
+				]
+				+ SVerticalBox::Slot().AutoHeight().Padding(18.f, 4.f, 18.f, 0.f)
+				[
+					// Auto-assign sends the player to the side their clan is on, when balance allows.
+					FPSMenuStyle::Text(TAttribute<FText>::CreateLambda([Ctx, TeamId]()
+					{
+						const AFPSGameState* GameState = Ctx.GetGameState();
+						const int32 ClanMates = GameState ? GameState->CountClanMates(Ctx.GetPlayerState(), TeamId) : 0;
+						return ClanMates > 0
+							? FText::Format(INVTEXT("{0} of your clan"), FText::AsNumber(ClanMates))
+							: FText::GetEmpty();
+					}), FPSMenuStyle::ClanColour, 11)
 				]
 				+ SVerticalBox::Slot().AutoHeight().Padding(18.f, 14.f, 18.f, 18.f)
 				[

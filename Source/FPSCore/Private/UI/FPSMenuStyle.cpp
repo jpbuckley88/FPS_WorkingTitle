@@ -1,4 +1,5 @@
 #include "FPSMenuStyle.h"
+#include "Economy/FPSEconomy.h"
 #include "Fitting/FPSFittingTypes.h"
 #include "Brushes/SlateColorBrush.h"
 #include "Styling/CoreStyle.h"
@@ -72,9 +73,10 @@ FText FPSMenuStyle::DescribeFitting(const FFPSFitting& Fitting)
 	int32 Power = 0;
 	UFPSFittingLibrary::GetFittingBudgetUse(Fitting, Processor, Power);
 
-	FString Lines = FString::Printf(TEXT("%s\nShield %.0f   Armour %.0f\nProcessor %d / %d   Power %d / %d"),
+	FString Lines = FString::Printf(TEXT("%s\nShield %.0f   Armour %.0f\nProcessor %d / %d   Power %d / %d\nEach deploy: %s"),
 		*Fitting.Frame->DisplayName.ToString(), Stats.MaxShield, Stats.MaxArmor,
-		Processor, Fitting.Frame->ProcessorCapacity, Power, Fitting.Frame->PowerCapacity);
+		Processor, Fitting.Frame->ProcessorCapacity, Power, Fitting.Frame->PowerCapacity,
+		*DescribePrice(UFPSFittingLibrary::GetFittingPrice(Fitting)).ToString());
 	for (const UFPSModuleDef* Module : Fitting.Modules)
 	{
 		if (Module)
@@ -85,10 +87,16 @@ FText FPSMenuStyle::DescribeFitting(const FFPSFitting& Fitting)
 	return FText::FromString(Lines);
 }
 
+FText FPSMenuStyle::DescribePrice(int32 Price)
+{
+	return Price > 0 ? FFPSEconomy::FormatAmount(Price) : INVTEXT("free");
+}
+
 FText FPSMenuStyle::DescribeFittingError(EFPSFittingError Error)
 {
 	switch (Error)
 	{
+	case EFPSFittingError::CannotAfford: return FText::Format(INVTEXT("Not enough {0}."), FFPSEconomy::GetCurrencyName().ToLower());
 	case EFPSFittingError::NoFrame: return INVTEXT("Choose a frame.");
 	case EFPSFittingError::EmptyModule: return INVTEXT("Something on this fitting is no longer available.");
 	case EFPSFittingError::TooManyInSlot: return INVTEXT("The frame does not have enough slots.");

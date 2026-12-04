@@ -1,9 +1,11 @@
 #include "Misc/AutomationTest.h"
+#include "Economy/FPSEconomy.h"
 #include "Fitting/FPSCatalog.h"
 #include "Fitting/FPSFittingTypes.h"
 #include "Fitting/FPSProfileSave.h"
 #include "Game/FPSFactionDef.h"
 #include "Kismet/GameplayStatics.h"
+#include "Game/FPSMatchMode.h"
 #include "Game/FPSMatchRules.h"
 #include "Game/FPSTravel.h"
 #include "UI/FPSMenuTypes.h"
@@ -41,6 +43,76 @@ bool FFPSTeamBalanceTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("auto: tie goes to the first"), FFPSTeamBalance::PickAuto({ 2, 2 }, 16), 0);
 	TestEqual(TEXT("auto: skips a full team"), FFPSTeamBalance::PickAuto({ 16, 16, 5 }, 16), 2);
 	TestEqual(TEXT("auto: all full"), FFPSTeamBalance::PickAuto({ 16, 16 }, 16), None);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FFPSMatchModesTest, "FPS.Match.Modes",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FFPSMatchModesTest::RunTest(const FString& Parameters)
+{
+	TestEqual(TEXT("16 a side"), FFPSMatchModes::ForTeamSize(16), EFPSMatchMode::TeamDeathmatch);
+	TestEqual(TEXT("32 a side"), FFPSMatchModes::ForTeamSize(32), EFPSMatchMode::KingOfTheHill);
+	TestEqual(TEXT("64 a side"), FFPSMatchModes::ForTeamSize(64), EFPSMatchMode::Domination);
+	TestEqual(TEXT("a small test match"), FFPSMatchModes::ForTeamSize(1), EFPSMatchMode::TeamDeathmatch);
+
+	EFPSMatchMode Mode = EFPSMatchMode::TeamDeathmatch;
+	TestTrue(TEXT("parse koth"), FFPSMatchModes::Parse(TEXT("koth"), Mode));
+	TestEqual(TEXT("koth"), Mode, EFPSMatchMode::KingOfTheHill);
+	TestTrue(TEXT("parse attack/defend"), FFPSMatchModes::Parse(TEXT("AttackDefend"), Mode));
+	TestEqual(TEXT("attack/defend"), Mode, EFPSMatchMode::AttackDefend);
+	TestFalse(TEXT("parse nonsense"), FFPSMatchModes::Parse(TEXT("ctf"), Mode));
+	TestEqual(TEXT("a failed parse leaves the mode alone"), Mode, EFPSMatchMode::AttackDefend);
+
+	TestFalse(TEXT("tdm has no score"), FFPSMatchModes::UsesScore(EFPSMatchMode::TeamDeathmatch));
+	TestFalse(TEXT("tdm has no objectives"), FFPSMatchModes::UsesObjectives(EFPSMatchMode::TeamDeathmatch));
+	TestTrue(TEXT("koth scores"), FFPSMatchModes::UsesScore(EFPSMatchMode::KingOfTheHill));
+	TestTrue(TEXT("domination scores"), FFPSMatchModes::UsesScore(EFPSMatchMode::Domination));
+	TestFalse(TEXT("attack/defend has no score"), FFPSMatchModes::UsesScore(EFPSMatchMode::AttackDefend));
+	TestTrue(TEXT("attack/defend has objectives"), FFPSMatchModes::UsesObjectives(EFPSMatchMode::AttackDefend));
+
+	TestEqual(TEXT("nobody at the limit"), FFPSMatchModes::FindScoreWinner({ 99, 50 }, 100), INDEX_NONE);
+	TestEqual(TEXT("first to the limit"), FFPSMatchModes::FindScoreWinner({ 50, 100 }, 100), 1);
+	TestEqual(TEXT("level at the limit plays on"), FFPSMatchModes::FindScoreWinner({ 100, 100 }, 100), INDEX_NONE);
+	TestEqual(TEXT("then the leader wins"), FFPSMatchModes::FindScoreWinner({ 101, 100 }, 100), 0);
+	TestEqual(TEXT("no teams"), FFPSMatchModes::FindScoreWinner({}, 100), INDEX_NONE);
+
+	TestEqual(TEXT("hill: no objectives"), FFPSMatchModes::PickHill({}), INDEX_NONE);
+	TestEqual(TEXT("hill: the middle of three"), FFPSMatchModes::PickHill({ FVector(0., 0., 0.), FVector(5000., 0., 0.), FVector(10000., 0., 0.) }), 1);
+	TestEqual(TEXT("hill: a tie goes to the first"), FFPSMatchModes::PickHill({ FVector(0., 0., 0.), FVector(5000., 0., 0.) }), 0);
+
+	// One player takes 10 seconds; extra players help up to the cap.
+	const uint8 Nobody = FFPSCaptureState::NoTeam;
+	FFPSCaptureState Point;
+	TestFalse(TEXT("half way"), Point.Advance(0, 1, false, 5.f, 10.f, 3));
+	TestEqual(TEXT("still neutral"), Point.OwnerTeamId, Nobody);
+	TestEqual(TEXT("team 0 is capturing"), Point.CapturingTeamId, static_cast<uint8>(0));
+	TestEqual(TEXT("progress"), Point.Progress, 0.5f);
+
+	TestFalse(TEXT("contested freezes"), Point.Advance(Nobody, 0, true, 5.f, 10.f, 3));
+	TestEqual(TEXT("frozen progress"), Point.Progress, 0.5f);
+
+	TestFalse(TEXT("the other side undoes it first"), Point.Advance(1, 1, false, 2.f, 10.f, 3));
+	TestEqual(TEXT("worn down"), Point.Progress, 0.3f, 0.001f);
+	TestEqual(TEXT("still team 0's progress"), Point.CapturingTeamId, static_cast<uint8>(0));
+	TestFalse(TEXT("down to nothing"), Point.Advance(1, 1, false, 5.f, 10.f, 3));
+	TestEqual(TEXT("now team 1's capture"), Point.CapturingTeamId, static_cast<uint8>(1));
+
+	TestTrue(TEXT("five players count as three"), Point.Advance(1, 5, false, 4.f, 10.f, 3));
+	TestEqual(TEXT("team 1 owns it"), Point.OwnerTeamId, static_cast<uint8>(1));
+	TestEqual(TEXT("progress starts again"), Point.Progress, 0.f);
+
+	TestFalse(TEXT("the owner standing on it does nothing"), Point.Advance(1, 3, false, 60.f, 10.f, 3));
+	TestEqual(TEXT("still team 1's"), Point.OwnerTeamId, static_cast<uint8>(1));
+
+	Point.Advance(0, 1, false, 5.f, 10.f, 3);
+	TestFalse(TEXT("an empty point loses progress"), Point.Advance(Nobody, 0, false, 2.f, 10.f, 3));
+	TestEqual(TEXT("decayed"), Point.Progress, 0.3f, 0.001f);
+	TestFalse(TEXT("the owner clears it"), Point.Advance(1, 1, false, 10.f, 10.f, 3));
+	TestEqual(TEXT("nobody is capturing"), Point.CapturingTeamId, Nobody);
+
+	TestTrue(TEXT("and it can be retaken"), Point.Advance(0, 1, false, 10.f, 10.f, 3));
+	TestEqual(TEXT("team 0 owns it"), Point.OwnerTeamId, static_cast<uint8>(0));
 	return true;
 }
 
@@ -145,6 +217,9 @@ bool FFPSTravelTest::RunTest(const FString& Parameters)
 {
 	TestEqual(TEXT("host 16"), FFPSTravel::BuildHostURL(TEXT("/Game/Maps/TestRange"), 16), FString(TEXT("/Game/Maps/TestRange?listen?TeamSize=16")));
 	TestEqual(TEXT("host 64"), FFPSTravel::BuildHostURL(TEXT("/Game/Maps/TestRange"), 64), FString(TEXT("/Game/Maps/TestRange?listen?TeamSize=64")));
+
+	TestEqual(TEXT("16v16 map"), FString(FFPSTravel::GetMatchMap(16)), FString(TEXT("/Game/Maps/Shipyard")));
+	TestEqual(TEXT("64v64 map"), FString(FFPSTravel::GetMatchMap(64)), FString(TEXT("/Game/Maps/TestRange")));
 
 	FString URL;
 	TestTrue(TEXT("ipv4"), FFPSTravel::ParseJoinAddress(TEXT("192.168.1.20"), URL));
@@ -280,7 +355,7 @@ bool FFPSFittingDraftTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("militia slots"), Draft.Slots.Num(), 7);
 	TestEqual(TEXT("first slot is the primary"), Draft.Slots[0].Type, EFPSSlotType::Primary);
 	TestEqual(TEXT("rifle in the primary"), Draft.Slots[0].Module, Rifle);
-	TestEqual(TEXT("starter modules kept"), Draft.ToFitting().Modules.Num(), 3);
+	TestEqual(TEXT("starter modules kept"), Draft.ToFitting().Modules.Num(), 4);
 
 	const int32 High = Draft.Slots.IndexOfByPredicate([](const FFPSFittingDraft::FSlot& Slot) { return Slot.Type == EFPSSlotType::High; });
 	const int32 Low = Draft.Slots.IndexOfByPredicate([](const FFPSFittingDraft::FSlot& Slot) { return Slot.Type == EFPSSlotType::Low; });
@@ -288,17 +363,17 @@ bool FFPSFittingDraftTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("bad index refused"), Draft.SetModule(99, Plate));
 	TestTrue(TEXT("fill high"), Draft.SetModule(High, Extender));
 	TestTrue(TEXT("fill low"), Draft.SetModule(Low, Plate));
-	TestEqual(TEXT("five modules"), Draft.ToFitting().Modules.Num(), 5);
+	TestEqual(TEXT("six modules"), Draft.ToFitting().Modules.Num(), 6);
 	TestEqual(TEXT("valid"), UFPSFittingLibrary::ValidateFitting(Draft.ToFitting()), EFPSFittingError::None);
 
 	// The heavy frame has one equipment slot, so the second piece of equipment is dropped.
 	Draft.SetFrame(Bulwark);
 	TestEqual(TEXT("bulwark slots"), Draft.Slots.Num(), 8);
-	TestEqual(TEXT("one equipment dropped"), Draft.ToFitting().Modules.Num(), 4);
+	TestEqual(TEXT("one equipment dropped"), Draft.ToFitting().Modules.Num(), 5);
 	TestEqual(TEXT("still valid"), UFPSFittingLibrary::ValidateFitting(Draft.ToFitting()), EFPSFittingError::None);
 
 	TestTrue(TEXT("empty a slot"), Draft.SetModule(0, nullptr));
-	TestEqual(TEXT("three modules"), Draft.ToFitting().Modules.Num(), 3);
+	TestEqual(TEXT("four modules"), Draft.ToFitting().Modules.Num(), 4);
 	return true;
 }
 
@@ -323,6 +398,7 @@ bool FFPSProfileSaveTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("second"), Profile->SetFitting(TEXT("A name far too long to fit on a button"), Starter));
 	TestEqual(TEXT("name cut"), Profile->Fittings[1].Name.Len(), UFPSProfileSave::MaxFittingNameLength);
 	Profile->LastJoinAddress = TEXT("10.0.0.5:7777");
+	Profile->Marks = 12345;
 
 	// Through the same serialisation a save slot uses.
 	TArray<uint8> Bytes;
@@ -334,6 +410,7 @@ bool FFPSProfileSaveTest::RunTest(const FString& Parameters)
 	}
 	TestEqual(TEXT("fittings"), Loaded->Fittings.Num(), 2);
 	TestEqual(TEXT("address"), Loaded->LastJoinAddress, FString(TEXT("10.0.0.5:7777")));
+	TestEqual(TEXT("marks"), Loaded->Marks, 12345);
 	TestTrue(TEXT("spec round trip"), Loaded->Fittings[1].Spec == Starter);
 
 	// A fitting naming something that is gone loads, but does not resolve cleanly.
@@ -347,17 +424,65 @@ bool FFPSProfileSaveTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FFPSUnlimitedCopiesTest, "FPS.Fitting.UnlimitedCopies",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FFPSEconomyWalletTest, "FPS.Economy.Wallet",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 
-bool FFPSUnlimitedCopiesTest::RunTest(const FString& Parameters)
+bool FFPSEconomyWalletTest::RunTest(const FString& Parameters)
 {
-	FFPSLoadout Loadout;
-	Loadout.Fitting = UFPSFittingLibrary::GetStarterFitting();
-	Loadout.Copies = FFPSLoadout::UnlimitedCopies;
-	TestTrue(TEXT("unlimited"), Loadout.HasUnlimitedCopies());
-	TestEqual(TEXT("a death does not use one"), Loadout.ConsumeCopy(), FFPSLoadout::UnlimitedCopies);
-	TestTrue(TEXT("still has copies"), Loadout.HasCopies());
+	TestTrue(TEXT("free is affordable with nothing"), FFPSEconomy::CanAfford(0, 0));
+	TestTrue(TEXT("exact balance is enough"), FFPSEconomy::CanAfford(500, 500));
+	TestFalse(TEXT("one short is not"), FFPSEconomy::CanAfford(499, 500));
+
+	int32 Balance = 1000;
+	TestTrue(TEXT("spend"), FFPSEconomy::TrySpend(Balance, 600));
+	TestEqual(TEXT("charged"), Balance, 400);
+	TestFalse(TEXT("cannot overspend"), FFPSEconomy::TrySpend(Balance, 600));
+	TestEqual(TEXT("a refused spend takes nothing"), Balance, 400);
+	TestTrue(TEXT("a negative price is free"), FFPSEconomy::TrySpend(Balance, -50));
+	TestEqual(TEXT("and pays nothing out"), Balance, 400);
+
+	TestEqual(TEXT("earn"), FFPSEconomy::Add(400, FFPSEconomy::KillReward), 400 + FFPSEconomy::KillReward);
+	TestEqual(TEXT("a charge stops at zero"), FFPSEconomy::Add(100, -250), 0);
+	TestEqual(TEXT("capped, without overflowing"), FFPSEconomy::Add(FFPSEconomy::MaxBalance, MAX_int32), FFPSEconomy::MaxBalance);
+	TestEqual(TEXT("a negative report is nothing"), FFPSEconomy::ClampBalance(-5), 0);
+	TestEqual(TEXT("an absurd report is capped"), FFPSEconomy::ClampBalance(MAX_int64), FFPSEconomy::MaxBalance);
+
+	TestTrue(TEXT("winning pays more"), FFPSEconomy::GetMatchPayout(true) > FFPSEconomy::GetMatchPayout(false));
+	TestTrue(TEXT("losing still pays"), FFPSEconomy::GetMatchPayout(false) > 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FFPSEconomyPricesTest, "FPS.Economy.Prices",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FFPSEconomyPricesTest::RunTest(const FString& Parameters)
+{
+	// Nobody can be priced out of playing.
+	for (const FFPSNamedFitting& Starter : UFPSFittingLibrary::GetStarterFittings())
+	{
+		TestEqual(*FString::Printf(TEXT("%s is free"), *Starter.Name.ToString()), UFPSFittingLibrary::GetFittingPrice(Starter.Fitting), 0);
+	}
+
+	// A new profile can afford the dearest frame with the dearest module in every slot.
+	const UFPSCatalog& Catalog = UFPSCatalog::Get();
+	int32 Dearest = 0;
+	for (const UFPSFrameDef* Frame : Catalog.GetFrames())
+	{
+		int32 Price = Frame->Price;
+		for (const TPair<EFPSSlotType, int32>& Slot : Frame->Slots)
+		{
+			int32 DearestModule = 0;
+			for (const UFPSModuleDef* Module : Catalog.GetModules(Slot.Key))
+			{
+				DearestModule = FMath::Max(DearestModule, Module->Price);
+			}
+			Price += DearestModule * Slot.Value;
+		}
+		Dearest = FMath::Max(Dearest, Price);
+	}
+	TestTrue(TEXT("something has a price"), Dearest > 0);
+	TestTrue(TEXT("a new profile can afford any fitting"), FFPSEconomy::CanAfford(FFPSEconomy::StartingBalance, Dearest));
+	TestEqual(TEXT("a new profile has the starting balance"), NewObject<UFPSProfileSave>()->Marks, FFPSEconomy::StartingBalance);
 	return true;
 }
 

@@ -3,13 +3,15 @@
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
 #include "Engine/NetSerialization.h"
+#include "Combat/FPSRecoil.h"
 #include "FPSWeaponComponent.generated.h"
 
 class UFPSWeaponDef;
 
 /**
  * The weapon a character is holding. Firing is fully server-side for now: the client only
- * reports whether the trigger is held, and the server traces from the pawn's view.
+ * reports whether the trigger is held, and the server launches each bullet from the pawn's
+ * view and flies it (UFPSProjectileSubsystem). Clients fly their own copy to draw the tracer.
  * Client-side prediction and lag compensation come later.
  */
 UCLASS(ClassGroup = "FPS", meta = (BlueprintSpawnableComponent))
@@ -45,14 +47,33 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Weapon")
 	bool IsReloading() const { return bReloading; }
 
+	/**
+	 * How far recoil has the gun off its holder's aim right now, in degrees: X to the right,
+	 * Y up. Only known on the server and the owning client; zero for everyone else.
+	 */
+	FVector2D GetRecoilOffset() const;
+
+	/** Fires on the server and on clients whenever a different weapon (or none) is equipped. */
+	FSimpleMulticastDelegate OnWeaponChanged;
+
 private:
 	void FireShot();
 	void FinishReload();
 
-	UFUNCTION(NetMulticast, Unreliable)
-	void MulticastShotFired(FVector_NetQuantize Start, FVector_NetQuantize End);
+	/** Tells the owner how far the server's shot kicked, so their view shows where the next bullet will go. */
+	UFUNCTION(Client, Unreliable)
+	void ClientShotKicked(FVector2D Kick);
 
-	UPROPERTY(Replicated)
+	UFUNCTION(NetMulticast, Unreliable)
+	void MulticastShotFired(FVector_NetQuantize Origin, FVector_NetQuantizeNormal Direction);
+
+	/** Hands a bullet to the projectile subsystem. Damage is zero for a client's cosmetic copy. */
+	void LaunchBullet(const FVector& Origin, const FVector& Direction, float Damage) const;
+
+	UFUNCTION()
+	void OnRep_Weapon();
+
+	UPROPERTY(ReplicatedUsing = OnRep_Weapon)
 	TObjectPtr<UFPSWeaponDef> Weapon;
 
 	UPROPERTY(Replicated)
@@ -63,6 +84,9 @@ private:
 
 	UPROPERTY(Replicated)
 	bool bReloading = false;
+
+	/** The server's is the real one; the owning client's is a copy fed by ClientShotKicked. */
+	FFPSRecoilState RecoilState;
 
 	bool bTriggerHeld = false;
 	double LastShotTime = -1000.0;

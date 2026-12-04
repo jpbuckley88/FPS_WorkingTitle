@@ -1,11 +1,10 @@
 #include "Combat/FPSWeaponComponent.h"
+#include "Combat/FPSProjectileSubsystem.h"
 #include "Fitting/FPSWeaponDef.h"
 #include "Player/FPSCharacter.h"
 #include "Player/FPSPingSubsystem.h"
-#include "DrawDebugHelpers.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
-#include "Kismet/GameplayStatics.h"
 #include "Net/UnrealNetwork.h"
 #include "TimerManager.h"
 
@@ -45,6 +44,29 @@ void UFPSWeaponComponent::SetWeapon(UFPSWeaponDef* InWeapon)
 	ReserveAmmo = Weapon ? Weapon->MaxReserveAmmo : 0;
 	bReloading = false;
 	bTriggerHeld = false;
+	RecoilState = FFPSRecoilState();
+	OnWeaponChanged.Broadcast();
+}
+
+void UFPSWeaponComponent::OnRep_Weapon()
+{
+	RecoilState = FFPSRecoilState();
+	OnWeaponChanged.Broadcast();
+}
+
+FVector2D UFPSWeaponComponent::GetRecoilOffset() const
+{
+	const UWorld* World = GetWorld();
+	return Weapon && World ? RecoilState.GetOffset(Weapon->Recoil, World->GetTimeSeconds()) : FVector2D::ZeroVector;
+}
+
+void UFPSWeaponComponent::ClientShotKicked_Implementation(FVector2D Kick)
+{
+	// The server's own state already has the kick; this also runs there for a pawn nobody remote owns.
+	if (Weapon && !GetOwner()->HasAuthority())
+	{
+		RecoilState.AddKick(Weapon->Recoil, GetWorld()->GetTimeSeconds(), Kick);
+	}
 }
 
 void UFPSWeaponComponent::SetTriggerHeld(bool bHeld)
@@ -95,23 +117,23 @@ void UFPSWeaponComponent::FireShot()
 	--AmmoInMagazine;
 	LastShotTime = GetWorld()->GetTimeSeconds();
 
-	const FVector Start = Pawn->GetPawnViewLocation();
+	// The aim already carries the recoil of the shots before this one (AFPSCharacter::GetViewRotation).
+	const FVector Origin = Pawn->GetPawnViewLocation();
 	const FVector Aim = Pawn->GetBaseAimRotation().Vector();
-	const FVector Direction = FMath::VRandCone(Aim, FMath::DegreesToRadians(Weapon->SpreadDegrees));
-	FVector End = Start + Direction * Weapon->Range;
+	const AFPSCharacter* Aimer = Cast<AFPSCharacter>(Pawn);
+	const bool bAiming = Aimer && Aimer->IsAiming();
+	const FVector Direction = FMath::VRandCone(Aim, FMath::DegreesToRadians(Weapon->GetSpreadDegrees(bAiming)));
 
-	FCollisionQueryParams Params(SCENE_QUERY_STAT(FPSWeaponTrace), /*bTraceComplex*/ true, Pawn);
-	FHitResult Hit;
-	if (GetWorld()->LineTraceSingleByChannel(Hit, Start, End, ECC_Visibility, Params))
+	LaunchBullet(Origin, Direction, Weapon->Damage);
+	MulticastShotFired(Origin, Direction);
+
+	// This shot flew true to the aim; its kick throws off the next.
+	const FVector2D Luck(FMath::FRandRange(-1.f, 1.f), FMath::FRandRange(-1.f, 1.f));
+	const FVector2D Kick = RecoilState.AddShot(Weapon->Recoil, LastShotTime, bAiming, Luck);
+	if (!Pawn->IsLocallyControlled())
 	{
-		End = Hit.ImpactPoint;
-		if (AActor* HitActor = Hit.GetActor())
-		{
-			UGameplayStatics::ApplyPointDamage(HitActor, Weapon->Damage, Direction, Hit, Pawn->GetController(), Pawn, nullptr);
-		}
+		ClientShotKicked(Kick);
 	}
-
-	MulticastShotFired(Start, End);
 
 	if (AmmoInMagazine <= 0)
 	{
@@ -140,24 +162,54 @@ void UFPSWeaponComponent::FinishReload()
 	}
 }
 
-void UFPSWeaponComponent::MulticastShotFired_Implementation(FVector_NetQuantize Start, FVector_NetQuantize End)
+void UFPSWeaponComponent::LaunchBullet(const FVector& Origin, const FVector& Direction, float Damage) const
+{
+	APawn* Pawn = Cast<APawn>(GetOwner());
+	UFPSProjectileSubsystem* Projectiles = GetWorld()->GetSubsystem<UFPSProjectileSubsystem>();
+	if (!Weapon || !Pawn || !Projectiles)
+	{
+		return;
+	}
+
+	FFPSBulletShot Shot;
+	Shot.Origin = Origin;
+	Shot.Velocity = Direction * Weapon->MuzzleVelocity;
+	Shot.GravityScale = Weapon->BulletGravityScale;
+	Shot.MaxDistance = Weapon->Range;
+	Shot.Damage = Damage;
+	Shot.Shooter = Pawn;
+	Shot.Instigator = Pawn->GetController();
+
+	// The tracer leaves from the gun's muzzle when the gun has a model, and from below the eye when it has none.
+	FVector Muzzle = Origin + FVector(0., 0., -15.);
+	if (const AFPSCharacter* Shooter = Cast<AFPSCharacter>(Pawn))
+	{
+		Shooter->GetMuzzleLocation(Muzzle);
+	}
+	Shot.TracerOffset = Muzzle - Origin;
+
+	Projectiles->FireBullet(Shot);
+}
+
+void UFPSWeaponComponent::MulticastShotFired_Implementation(FVector_NetQuantize Origin, FVector_NetQuantizeNormal Direction)
 {
 	// Firing gives the shooter's position away on the minimap.
-	const AFPSCharacter* Shooter = Cast<AFPSCharacter>(GetOwner());
+	AFPSCharacter* Shooter = Cast<AFPSCharacter>(GetOwner());
+	if (Shooter)
+	{
+		Shooter->NotifyShotFired();
+	}
 	UFPSPingSubsystem* Pings = GetWorld()->GetSubsystem<UFPSPingSubsystem>();
 	if (Shooter && Pings)
 	{
 		Pings->ReportShot(Shooter, Shooter->GetTeamId(), Shooter->GetActorLocation());
 	}
 
-#if ENABLE_DRAW_DEBUG
-	// Placeholder tracer until there are real effects.
-	if (GetNetMode() != NM_DedicatedServer)
+	// The server is already flying the real bullet. A client flies a harmless copy to draw.
+	if (!GetOwner()->HasAuthority())
 	{
-		DrawDebugLine(GetWorld(), Start + FVector(0., 0., -15.), End, FColor::Orange, false, 0.08f, 0, 1.5f);
-		DrawDebugPoint(GetWorld(), End, 8.f, FColor::Yellow, false, 0.4f);
+		LaunchBullet(Origin, Direction, 0.f);
 	}
-#endif
 }
 
 int32 UFPSWeaponComponent::AddReserveAmmo(int32 Rounds)

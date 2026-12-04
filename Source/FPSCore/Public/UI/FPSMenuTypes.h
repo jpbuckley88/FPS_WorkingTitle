@@ -20,7 +20,9 @@ enum class EFPSMenuScreen : uint8
 	/** Choose the fitting for the next spawn, without deploying. */
 	Loadout,
 	/** Build fittings from the catalogue and save them. */
-	FittingEditor
+	FittingEditor,
+	/** Found, join or leave a clan. */
+	Clan
 };
 
 /** Everything that decides which screen a player must be shown. */

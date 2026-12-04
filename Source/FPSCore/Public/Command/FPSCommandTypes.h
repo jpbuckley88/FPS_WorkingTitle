@@ -13,7 +13,7 @@ enum class EFPSCommandTier : uint8
 	Company
 };
 
-/** Which side of an attack/defend match a team is on. None = symmetric match, or "either side" on an ability. */
+/** Which side of an attack/defend match a team is on. None = a symmetric mode (the team may use every ability), or "either side" on an ability. */
 UENUM(BlueprintType)
 enum class EFPSTeamRole : uint8
 {
@@ -59,9 +59,16 @@ struct FPSCORE_API FFPSCommandStructure
 	int32 PlatoonsPerCompany = 1;
 
 	/**
-	 * When the team is too small to have every tier (e.g. 16 players = one platoon, no company),
-	 * the highest leader that does exist also wields the tiers above them, so no command
-	 * abilities or infrastructure become dead content at small match sizes.
+	 * Whether the team has a company leader (the commander) over its platoon leaders. Only the
+	 * largest match size does; a team with a single platoon never has one either way.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Command")
+	bool bHasCompanyLeader = true;
+
+	/**
+	 * When the team is too small to have platoon leaders (a single squad), its squad leader also
+	 * wields the platoon tier. The company tier is never inherited: the commander's abilities
+	 * exist only in a match that has a commander.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Command")
 	bool bTopLeaderInheritsHigherTiers = true;
@@ -77,6 +84,7 @@ struct FPSCORE_API FFPSCommandStructure
 	/**
 	 * Default structure for a team of the given size:
 	 * 16 -> 1 platoon x 2 squads, 32 -> 2 platoons x 2 squads, 64 -> 2 platoons x 4 squads.
+	 * Only teams of more than four squads (64) get a company leader.
 	 */
 	static FFPSCommandStructure ForTeamSize(int32 TeamSize, int32 InSquadSize = 8);
 };

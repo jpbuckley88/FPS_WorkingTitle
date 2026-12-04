@@ -1,5 +1,9 @@
 #include "Fitting/FPSStarterFitting.h"
 #include "Deployable/FPSDeployable.h"
+#include "Animation/AnimationAsset.h"
+#include "Engine/SkeletalMesh.h"
+
+const FName UFPSWeaponDef::MuzzleSocketName(TEXT("Muzzle"));
 
 UFPSWeaponDef::UFPSWeaponDef()
 {
@@ -9,6 +13,11 @@ UFPSWeaponDef::UFPSWeaponDef()
 UFPSEquipmentDef::UFPSEquipmentDef()
 {
 	SlotType = EFPSSlotType::Equipment;
+}
+
+UFPSGrenadeDef::UFPSGrenadeDef()
+{
+	SlotType = EFPSSlotType::Grenade;
 }
 
 UFPSStarterFrameDef::UFPSStarterFrameDef()
@@ -35,6 +44,21 @@ UFPSStarterRifleDef::UFPSStarterRifleDef()
 	RoundsPerMinute = 600.f;
 	MagazineSize = 30;
 	MaxReserveAmmo = 120;
+
+	// An easy gun to learn: a steady climb that tops out early, with a slow weave to ride.
+	Recoil.ClimbDegrees = 0.42f;
+	Recoil.MaxClimbDegrees = 5.5f;
+	Recoil.DriftDegrees = 0.04f;
+	Recoil.SwayDegrees = 0.2f;
+	Recoil.SwayShots = 9;
+	Recoil.ScatterDegrees = 0.08f;
+	Recoil.AimMultiplier = 0.7f;
+	Recoil.RecoveryDelay = 0.14f;
+	Recoil.RecoveryRate = 9.f;
+
+	// Stand-in until each faction has its own weapons: everyone's starter rifle looks like the Cinder one.
+	ArmsHoldPose = TSoftObjectPtr<UAnimationAsset>(FSoftObjectPath(TEXT("/Game/Characters/Cinder/A_Cinder_Arms_RifleHold.A_Cinder_Arms_RifleHold")));
+	Mesh = TSoftObjectPtr<USkeletalMesh>(FSoftObjectPath(TEXT("/Game/Weapons/Cinder/Rifle/SK_Cinder_Rifle.SK_Cinder_Rifle")));
 }
 
 UFPSStarterEquipment::UFPSStarterEquipment()
@@ -57,4 +81,14 @@ UFPSStarterEquipment::UFPSStarterEquipment()
 	RepairKit = Make(TEXT("RepairKit"), INVTEXT("Repair Kit"), AFPSRepairKit::StaticClass(), 2);
 	SpawnBeacon = Make(TEXT("SpawnBeacon"), INVTEXT("Spawn Beacon"), AFPSSpawnBeacon::StaticClass(), 2);
 	Scanner = Make(TEXT("Scanner"), INVTEXT("Scanner"), AFPSScanner::StaticClass(), 2);
+
+	FragGrenade = CreateDefaultSubobject<UFPSGrenadeDef>(TEXT("FragGrenade"));
+	FragGrenade->DisplayName = INVTEXT("Frag Grenade");
+	FragGrenade->ProcessorCost = 10;
+	FragGrenade->PowerCost = 3;
+	FragGrenade->Count = 2;
+	FragGrenade->FuseSeconds = 4.f;
+	// Kills a soldier on a starter fitting it lands beside, and only hurts one a few steps away.
+	FragGrenade->Explosion.Damage = 300.f;
+	FragGrenade->Explosion.Radius = 650.f;
 }

@@ -1,8 +1,9 @@
 #include "Game/FPSTravel.h"
 
-const TCHAR* FFPSTravel::GetDefaultMatchMap()
+const TCHAR* FFPSTravel::GetMatchMap(int32 TeamSize)
 {
-	return TEXT("/Game/Maps/TestRange");
+	// Each size will get a map built for it. So far only 16v16 has one.
+	return TeamSize <= 16 ? TEXT("/Game/Maps/Shipyard") : TEXT("/Game/Maps/TestRange");
 }
 
 FString FFPSTravel::BuildHostURL(const FString& Map, int32 TeamSize)

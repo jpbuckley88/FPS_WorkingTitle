@@ -1,4 +1,5 @@
 #include "Game/FPSFactionDef.h"
+#include "Engine/SkeletalMesh.h"
 
 UFPSBuiltInFactions::UFPSBuiltInFactions()
 {
@@ -10,6 +11,17 @@ UFPSBuiltInFactions::UFPSBuiltInFactions()
 		Def->ShortName = ShortName;
 		Def->Description = Description;
 		Def->Colour = Colour;
+
+		// Stand-in until each faction has its own soldier: everyone wears the Cinder one.
+		auto Mesh = [](const TCHAR* Name)
+		{
+			return TSoftObjectPtr<USkeletalMesh>(FSoftObjectPath(FString::Printf(TEXT("/Game/Characters/Cinder/%s.%s"), Name, Name)));
+		};
+		Def->BodyMesh = Mesh(TEXT("SK_Cinder_Body"));
+		Def->ArmsMesh = Mesh(TEXT("SK_Cinder_Arms"));
+		Def->ArmourMeshes.Add(EFPSArmourWeight::Light, Mesh(TEXT("SK_Cinder_Armour_Light")));
+		Def->ArmourMeshes.Add(EFPSArmourWeight::Medium, Mesh(TEXT("SK_Cinder_Armour_Medium")));
+		Def->ArmourMeshes.Add(EFPSArmourWeight::Heavy, Mesh(TEXT("SK_Cinder_Armour_Heavy")));
 		Factions.Add(Def);
 	};
 

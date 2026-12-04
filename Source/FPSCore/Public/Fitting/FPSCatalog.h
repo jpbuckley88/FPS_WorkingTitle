@@ -27,7 +27,8 @@ struct FPSCORE_API FFPSFittingSpec
  * so the fitting editor works with no content: the starter gear plus a few more frames,
  * weapons and modules, which are default subobjects of this class's default object (stable
  * names for replication). Ids are explicit, not object names, so renaming a class does not
- * break saved fittings. Placeholder numbers; there is no economy yet, so everything is free.
+ * break saved fittings. Placeholder numbers. The starter gear is free; everything else has a
+ * price in marks.
  */
 UCLASS(NotBlueprintable)
 class FPSCORE_API UFPSCatalog : public UObject
@@ -63,7 +64,7 @@ private:
 	UFPSFrameDef* AddFrame(const TCHAR* Id, const TCHAR* ObjectName, const FText& DisplayName);
 
 	template <typename DefType>
-	DefType* AddModule(const TCHAR* Id, const TCHAR* ObjectName, const FText& DisplayName, EFPSSlotType SlotType, int32 Processor, int32 Power);
+	DefType* AddModule(const TCHAR* Id, const TCHAR* ObjectName, const FText& DisplayName, EFPSSlotType SlotType, int32 Processor, int32 Power, int32 Price);
 
 	/** Adds the starter gear ahead of this class's own definitions. Done on first use, once every default object exists. */
 	void BuildIndex() const;

@@ -6,7 +6,7 @@
 
 class SEditableTextBox;
 
-/** The front end: host a match at one of the match sizes, join one by address, or quit. */
+/** The front end: host a match at one of the match sizes, join one by address, open the fittings or the clan, or quit. */
 class SFPSMainMenuScreen : public SCompoundWidget
 {
 public:

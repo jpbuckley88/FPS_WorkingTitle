@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/GameMode.h"
 #include "Fitting/FPSFittingTypes.h"
+#include "Game/FPSMatchMode.h"
 #include "FPSGameMode.generated.h"
 
 class AFPSPlayerState;
@@ -12,12 +13,18 @@ class UFPSFactionDef;
 
 /**
  * Base game mode: builds the teams and their chain of command for the match size, lets
- * joining players choose a side and deploy, and runs the death/respawn loop. Each death costs
- * the victim a copy of their fitting and their team one reserve; a team with no reserves
- * loses. In an attack/defend match the attackers also win by capturing every AFPSObjective.
+ * joining players choose a side and deploy, and runs the death/respawn loop. A player pays
+ * for their fitting in marks as they deploy and loses it when they die, which also costs
+ * their team one reserve; a team with no reserves loses. Kills, captures and finishing the
+ * match pay marks (FFPSEconomy).
  *
- * Travel URL options: ?TeamSize=16|32|64, ?MaxTier=N (gear-tier cap for the bracket, 0 = none),
- * ?Attackers=N (which team attacks in an attack/defend match), ?AutoDeploy=1 (no menus).
+ * The match size decides the mode (FFPSMatchModes::ForTeamSize): 16 a side is team deathmatch,
+ * 32 king of the hill, 64 domination. In the two control-point modes a team also wins by
+ * reaching the score limit. Attack/defend is not tied to a size and is only played on request.
+ *
+ * Travel URL options: ?TeamSize=16|32|64, ?Mode=TDM|KOTH|Domination|AttackDefend (overrides the
+ * mode for the size), ?MaxTier=N (gear-tier cap for the bracket, 0 = none), ?Attackers=N (which
+ * team attacks in an attack/defend match), ?AutoDeploy=1 (no menus).
  */
 UCLASS()
 class FPSCORE_API AFPSGameMode : public AGameMode
@@ -29,17 +36,20 @@ public:
 
 	virtual void InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage) override;
 	virtual void InitGameState() override;
+	virtual void StartPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void HandleStartingNewPlayer_Implementation(APlayerController* NewPlayer) override;
 	virtual void Logout(AController* Exiting) override;
 	virtual AActor* ChoosePlayerStart_Implementation(AController* Player) override;
 	virtual bool ShouldSpawnAtStartSpot(AController* Player) override { return false; }
 	virtual void RestartPlayer(AController* NewPlayer) override;
+	virtual void FinishRestartPlayer(AController* NewPlayer, const FRotator& StartRotation) override;
 	virtual bool PlayerCanRestart_Implementation(APlayerController* Player) override;
 
 	/** Called by a pawn when it dies. Killer may be null (world damage) or the victim (suicide). */
 	virtual void NotifyKilled(AController* Killer, AController* Victim);
 
-	/** Called by an objective when the attackers capture it. */
+	/** Called by an objective when it changes hands. */
 	virtual void NotifyObjectiveCaptured(AFPSObjective* Objective);
 
 	/** Lets every dead player on the team deploy immediately (and does it for them when auto-deploying). */
@@ -59,11 +69,12 @@ public:
 	bool RequestDeploy(APlayerController* Player, AActor* SpawnPoint);
 
 	/**
-	 * Sets the fitting a player brings into the match. Rejected if the fitting is invalid or
-	 * above this match's gear-tier cap. Takes effect on the player's next spawn.
+	 * Sets the fitting a player brings into the match. Rejected if the fitting is invalid, above
+	 * this match's gear-tier cap, or costs more marks than the player has. Takes effect on the
+	 * player's next spawn, which is when it is paid for.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Fitting")
-	EFPSFittingError EquipLoadout(AFPSPlayerState* Player, const FFPSFitting& Fitting, int32 Copies);
+	EFPSFittingError EquipLoadout(AFPSPlayerState* Player, const FFPSFitting& Fitting);
 
 protected:
 	/**
@@ -76,8 +87,34 @@ protected:
 	/** Records the winner and ends the match. */
 	void FinishMatch(uint8 WinningTeamId);
 
-	/** Puts the player on the team with the fewest players. Returns false if every team is full. */
+	/** Puts the player on the team auto-assignment picks for them. Returns false if every team is full. */
 	bool AssignToTeam(AFPSPlayerState* Player);
+
+	/**
+	 * Tells the back end what the player has earned and spent since it was last told. Does
+	 * nothing with no back end, or for a player who has not shown the server an account.
+	 */
+	void ReportWallet(AFPSPlayerState* Player);
+
+	/** ReportWallet for everyone: every few seconds, and when the match or the map ends. */
+	void ReportWallets();
+
+	FTimerHandle WalletReportTimer;
+
+	/** Seconds between reports of what players have earned and spent to the back end. */
+	UPROPERTY(EditDefaultsOnly, Category = "Match", meta = (ClampMin = 1, Units = "s"))
+	float WalletReportInterval = 10.f;
+
+	/** Switches the map's objectives on or off to suit the mode. */
+	void SetUpObjectives();
+
+	/** Once a second: a point to each team for every objective scoring for it, then the win check. */
+	void AwardScore();
+
+	/** Chosen in InitGame from the match size or the ?Mode= option. */
+	EFPSMatchMode MatchMode = EFPSMatchMode::TeamDeathmatch;
+
+	FTimerHandle ScoreTimer;
 
 	/** Players per side. */
 	UPROPERTY(EditDefaultsOnly, Category = "Teams", meta = (ClampMin = 1, ClampMax = 64))
@@ -89,12 +126,17 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Teams", meta = (ClampMin = 1))
 	int32 SquadSize = 8;
 
-	/** Attack/defend match: one team attacks, the rest defend, and some abilities belong to one side only. */
-	UPROPERTY(EditDefaultsOnly, Category = "Teams")
-	bool bAttackDefend = true;
-
-	UPROPERTY(EditDefaultsOnly, Category = "Teams", meta = (EditCondition = "bAttackDefend", ClampMin = 0))
+	/** Attack/defend only: this team attacks, the rest defend, and some abilities belong to one side only. */
+	UPROPERTY(EditDefaultsOnly, Category = "Teams", meta = (ClampMin = 0))
 	int32 AttackingTeamId = 0;
+
+	/** King of the hill: seconds a team must hold the hill in total to win. */
+	UPROPERTY(EditDefaultsOnly, Category = "Match", meta = (ClampMin = 1))
+	int32 KingOfTheHillScoreLimit = 240;
+
+	/** Domination: points to win. Each control point is worth one a second to its owner. */
+	UPROPERTY(EditDefaultsOnly, Category = "Match", meta = (ClampMin = 1))
+	int32 DominationScoreLimit = 600;
 
 	/** Each team starts with TeamSize x this many reserves, so match length is similar at every size. */
 	UPROPERTY(EditDefaultsOnly, Category = "Match", meta = (ClampMin = 1))

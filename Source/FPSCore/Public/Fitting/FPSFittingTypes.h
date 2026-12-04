@@ -18,6 +18,15 @@ enum class EFPSSlotType : uint8
 	Low
 };
 
+/** How much plate a frame carries. Cosmetic: it picks which of the faction's armour sets the wearer is shown in. */
+UENUM(BlueprintType)
+enum class EFPSArmourWeight : uint8
+{
+	Light,
+	Medium,
+	Heavy
+};
+
 /** A suit frame: the chassis a fitting is built on. Sets the slot layout and the two fitting budgets. */
 UCLASS(BlueprintType)
 class FPSCORE_API UFPSFrameDef : public UPrimaryDataAsset
@@ -49,9 +58,13 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Economy", meta = (ClampMin = 1))
 	int32 Tier = 1;
 
-	/** Currency cost of one copy. A copy is consumed each time the fitting dies. */
+	/** Cost in marks, paid each time a fitting built on this frame deploys. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Economy", meta = (ClampMin = 0))
 	int32 Price = 0;
+
+	/** The armour the wearer is shown in, over their faction's body. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Cosmetic")
+	EFPSArmourWeight ArmourWeight = EFPSArmourWeight::Medium;
 };
 
 /** Anything that goes in a slot: weapons, equipment and modules. */
@@ -112,8 +125,8 @@ struct FPSCORE_API FFPSFittingStats
 };
 
 /**
- * The fitting a player brings into a match and how many copies they own.
- * Each death consumes one copy; at zero the player falls back to the free starter fitting.
+ * The fitting a player has chosen to bring into a match in place of a free starter. Its price
+ * is paid each time they deploy in it; when they cannot pay they fall back to the starter.
  */
 USTRUCT(BlueprintType)
 struct FPSCORE_API FFPSLoadout
@@ -123,17 +136,8 @@ struct FPSCORE_API FFPSLoadout
 	UPROPERTY(BlueprintReadOnly, Category = "Fitting")
 	FFPSFitting Fitting;
 
-	UPROPERTY(BlueprintReadOnly, Category = "Fitting")
-	int32 Copies = 0;
-
-	/** A copy count that deaths do not reduce. Used while there is no economy to buy copies with. */
-	static constexpr int32 UnlimitedCopies = MAX_int32;
-
-	bool HasCopies() const { return Fitting.Frame && Copies > 0; }
-	bool HasUnlimitedCopies() const { return Copies == UnlimitedCopies; }
-
-	/** Returns the number of copies left. */
-	int32 ConsumeCopy();
+	/** False while the player is on a starter fitting. */
+	bool IsSet() const { return Fitting.Frame != nullptr; }
 };
 
 /** A fitting with a name, for lists the player picks from. */
@@ -160,7 +164,9 @@ enum class EFPSFittingError : uint8
 	TooManyInSlot,
 	ProcessorExceeded,
 	PowerExceeded,
-	TierCapExceeded
+	TierCapExceeded,
+	/** Not a fault in the fitting: the player does not have the marks to deploy in it. */
+	CannotAfford
 };
 
 UCLASS()
@@ -176,7 +182,7 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Fitting")
 	static EFPSFittingError ValidateFitting(const FFPSFitting& Fitting, int32 MaxTier = 0);
 
-	/** Currency lost when this fitting dies: the frame plus everything on it. */
+	/** Marks paid to deploy in this fitting: the frame plus everything on it. */
 	UFUNCTION(BlueprintPure, Category = "Fitting")
 	static int32 GetFittingPrice(const FFPSFitting& Fitting);
 
@@ -191,7 +197,7 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Fitting")
 	static UFPSWeaponDef* GetPrimaryWeapon(const FFPSFitting& Fitting);
 
-	/** The free fittings everyone always has. Never consumed on death. */
+	/** The free fittings everyone always has. */
 	UFUNCTION(BlueprintPure, Category = "Fitting")
 	static TArray<FFPSNamedFitting> GetStarterFittings();
 

@@ -1,6 +1,7 @@
 #include "SFPSDeployScreen.h"
 #include "FPSMenuStyle.h"
 #include "SFPSFittingPicker.h"
+#include "SFPSFittingPreview.h"
 #include "Game/FPSGameState.h"
 #include "Game/FPSMatchRules.h"
 #include "Game/FPSPlayerState.h"
@@ -20,7 +21,7 @@ void SFPSDeployScreen::Construct(const FArguments& InArgs)
 	ChildSlot
 	[
 		FPSMenuStyle::Panel(
-			SNew(SBox).WidthOverride(820.f)
+			SNew(SBox).WidthOverride(1060.f)
 			[
 				SNew(SVerticalBox)
 
@@ -66,6 +67,17 @@ void SFPSDeployScreen::Construct(const FArguments& InArgs)
 				+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 22.f, 0.f, 0.f)
 				[
 					SNew(SHorizontalBox)
+
+					// The soldier in the fitting they will deploy in.
+					+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 24.f, 0.f)
+					[
+						SNew(SFPSFittingPreview).Context(Context).Width(220.f)
+						.Fitting(TAttribute<FFPSFitting>::CreateLambda([Ctx]()
+						{
+							const AFPSPlayerState* Player = Ctx.GetPlayerState();
+							return Player ? Player->GetActiveFitting() : FFPSFitting();
+						}))
+					]
 
 					+ SHorizontalBox::Slot().FillWidth(1.f).Padding(0.f, 0.f, 12.f, 0.f)
 					[
